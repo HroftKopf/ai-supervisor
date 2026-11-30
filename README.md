@@ -113,7 +113,7 @@ sequenceDiagram
         W-->>O: result and evidence
         O->>V: deterministic checks + independent review
         V-->>O: review and acceptance state
-        O-->>U: report; merge/publish require approval
+        O-->>U: report, then merge/publish require approval
     end
 ```
 
