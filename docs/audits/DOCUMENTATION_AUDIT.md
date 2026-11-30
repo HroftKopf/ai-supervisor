@@ -55,14 +55,15 @@ Source of truth used for verification:
 | Telegram commands | checked against handler registrations; corrected mismatches |
 | CLI commands | checked against `cli.py` (`run`, `doctor`, `config-audit`, `--version`) |
 | `ruff check .` | passed |
-| `pytest -q` | passed under temporary strategy-driven test config; local config was not modified |
+| `pytest -q` | 251 passed, 4 skipped with isolated test config; local config was not modified |
 | Secret audit | `findings=0` |
 | Config audit | no secrets printed |
 | Mermaid CLI | `mmdc` not installed; syntax reviewed manually, not rendered |
 
-The local untracked/user `config.toml` currently selects `instruction-driven`; it was preserved.
-The full suite was run with a temporary copy set to `strategy-driven` because existing tests
-assume default mode. This is a test-isolation limitation, not an application change in this phase.
+The local user `config.toml` selects `instruction-driven`; it was preserved and not read by
+automated tests. `tests/conftest.py` now builds an isolated temporary config/env with synthetic
+credentials and explicit `strategy-driven` mode; instruction-driven tests override mode locally.
+The full suite was run with the user's local `instruction-driven` config still present and passed.
 
 ## Remaining documentation limitations
 

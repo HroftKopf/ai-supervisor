@@ -70,7 +70,7 @@ source id, transactional task/binding rollback, existing task discovery, classif
 lifecycle, cancellation, long-request rejection, redaction, immutable fields, owner authorization,
 v9→v10 migration preserving tasks/memory.
 
-Current full suite: **250 passed, 4 skipped**; coverage **69% statements / 53% branches**.
+Current full suite: **251 passed, 4 skipped**; coverage **69% statements / 53% branches**.
 
 ## Owner amendments / request revisions
 
@@ -161,7 +161,7 @@ COMPOSITE workflow, already-pushed recovery, READ_MODIFY/COMPOSITE existing work
 - Existing explicit handlers remain LLM-free fast paths; legacy strategies and mode remain.
 - Versioned global instructions: `prompts/supervisor_instructions.md`; offline benchmark:
   `benchmarks/instruction_driven_offline.py`.
-- Regression suite: **250 passed, 4 skipped**; instruction fixtures show 2→1 supervisor
+- Regression suite: **251 passed, 4 skipped**; instruction fixtures show 2→1 supervisor
   requests for chat and 3→2 for task-shaped workflows (offline estimates, not live usage).
 
 ## Usage observability (C.1)
@@ -176,7 +176,7 @@ COMPOSITE workflow, already-pushed recovery, READ_MODIFY/COMPOSITE existing work
 - Worker usage records `executor`, stage ID where available and `usage_source='harness_events'`;
   unavailable Harness attempts are not fabricated.
 
-C.1 tests: `tests/test_usage_observability.py` (4 cases). Full suite **250 passed, 4 skipped**.
+C.1 tests: `tests/test_usage_observability.py` (4 cases). Full suite **251 passed, 4 skipped**.
 
 ## Context Engine (C.2)
 
@@ -192,7 +192,7 @@ C.1 tests: `tests/test_usage_observability.py` (4 cases). Full suite **250 passe
   invalidate the fingerprint.
 - No extra LLM call is used for context selection.
 
-C.2 tests: `tests/test_context_engine.py` (3 cases). Full suite **250 passed, 4 skipped**.
+C.2 tests: `tests/test_context_engine.py` (3 cases). Full suite **251 passed, 4 skipped**.
 
 ## Reviewer optimization (C.3)
 
@@ -207,7 +207,7 @@ C.2 tests: `tests/test_context_engine.py` (3 cases). Full suite **250 passed, 4 
 - Reviewer context is size-limited by `context.review_diff_chars`, `review_worker_chars`,
   `review_surrounding_chars`.
 
-C.3 tests: `tests/test_review_context.py` (2 cases). Full suite **250 passed, 4 skipped**.
+C.3 tests: `tests/test_review_context.py` (2 cases). Full suite **251 passed, 4 skipped**.
 
 ## Provider recovery test matrix
 

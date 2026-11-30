@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import pytest
 
@@ -12,13 +13,20 @@ from ai_supervisor.providers.kimi import KimiClient, KimiClientConfig
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("AI_SUPERVISOR_RUN_LIVE_KIMI") != "1",
-    reason="set AI_SUPERVISOR_RUN_LIVE_KIMI=1 to call the configured Kimi API",
+    reason="set AI_SUPERVISOR_RUN_LIVE_KIMI=1 and AI_SUPERVISOR_LIVE_CONFIG",
 )
+
+
+def _live_settings():
+    config = os.environ.get("AI_SUPERVISOR_LIVE_CONFIG", "").strip()
+    if not config:
+        pytest.skip("set AI_SUPERVISOR_LIVE_CONFIG to an explicit isolated config")
+    return load_settings(config_path=config, env_path=Path(config).with_name(".env"))
 
 
 @pytest.mark.asyncio
 async def test_live_kimi_chat_classify_plan_review() -> None:
-    settings = load_settings()
+    settings = _live_settings()
     if not settings.kimi_key:
         pytest.skip("KIMI_API_KEY is not configured")
     redactor = SecretRedactor.from_settings(settings)
@@ -116,7 +124,7 @@ async def test_live_kimi_chat_classify_plan_review() -> None:
 
 @pytest.mark.asyncio
 async def test_live_kimi_builds_composite_niri_plan() -> None:
-    settings = load_settings()
+    settings = _live_settings()
     if not settings.kimi_key:
         pytest.skip("KIMI_API_KEY is not configured")
     redactor = SecretRedactor.from_settings(settings)

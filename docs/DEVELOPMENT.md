@@ -38,7 +38,7 @@ python scripts/audit_secrets.py
 ai-supervisor config-audit
 ```
 
-Текущий baseline: **250 passed, 4 skipped**; coverage ~69% statements / 53% branches.
+Текущий baseline: **251 passed, 4 skipped**; coverage ~69% statements / 53% branches.
 Coverage не является доказательством production correctness.
 
 ## Изменение prompts

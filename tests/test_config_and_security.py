@@ -11,17 +11,36 @@ from ai_supervisor.core.redaction import SecretRedactor
 from ai_supervisor.memory.projects import ProjectError, ProjectService
 
 
-def test_wrong_platform_model_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+def _isolated_config(tmp_path: Path) -> tuple[Path, Path, Path]:
+    projects = tmp_path / "projects"
+    projects.mkdir()
+    config = tmp_path / "config.toml"
+    text = Path("config.example.toml").read_text(encoding="utf-8")
+    text = text.replace('"/home/youruser/Projects"', f'"{projects}"')
+    config.write_text(text, encoding="utf-8")
+    env = tmp_path / ".env"
+    env.write_text(
+        "KIMI_API_KEY=synthetic\nDEEPSEEK_API_KEY=synthetic-deepseek\n"
+        "TELEGRAM_BOT_TOKEN=123456789:SYNTHETIC\nTELEGRAM_OWNER_ID=424242\n",
+        encoding="utf-8",
+    )
+    env.chmod(0o600)
+    return config, env, tmp_path
+
+
+def test_wrong_platform_model_is_rejected(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("KIMI_BASE_URL", "https://api.moonshot.ai/v1")
     monkeypatch.setenv("KIMI_MODEL", "k3.1-pro")
+    config, env, root = _isolated_config(tmp_path)
     with pytest.raises(ConfigError):
-        load_settings(check_env_permissions=False)
+        load_settings(root=root, config_path=config, env_path=env, check_env_permissions=False)
 
 
-def test_username_owner_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_username_owner_is_rejected(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("TELEGRAM_OWNER_ID", "@someone")
+    config, env, root = _isolated_config(tmp_path)
     with pytest.raises(ConfigError):
-        load_settings(check_env_permissions=False)
+        load_settings(root=root, config_path=config, env_path=env, check_env_permissions=False)
 
 
 def test_redactor_removes_secrets_and_patterns() -> None:

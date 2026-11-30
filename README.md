@@ -259,7 +259,7 @@ python scripts/audit_secrets.py
 ai-supervisor config-audit
 ```
 
-Текущая локальная проверка: **250 passed, 4 skipped**. Coverage и ограничения:
+Текущая локальная проверка: **251 passed, 4 skipped**. Coverage и ограничения:
 [docs/TESTING.md](docs/TESTING.md). Интеграционный DSH/bwrap тест:
 
 ```bash

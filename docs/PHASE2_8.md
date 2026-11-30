@@ -139,7 +139,7 @@ Telegram не поддерживает CSS/margin/padding/line-height; отст�
 
 ## Проверки
 
-- `pytest`: **250 passed, 4 skipped**.
+- `pytest`: **251 passed, 4 skipped**.
 - `ruff check .`: без ошибок.
 - DSH/bwrap/egress: **2 integration tests passed**.
 - Kimi regression: существующие тесты и live-профиль сохранены.

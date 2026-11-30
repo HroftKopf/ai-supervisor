@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import subprocess
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -233,17 +234,61 @@ class FakeNotifier:
         return None
 
 
-@pytest.fixture
-def settings(tmp_path: Path) -> Settings:
-    base = load_settings(check_env_permissions=False)
+def _isolated_settings(tmp_path: Path) -> Settings:
+    """Build settings without reading the user's config.toml or .env.
+
+    Tests must be independent of the owner's local orchestration mode and
+    credentials. The example config is used as a schema template with a
+    temporary project root and synthetic credentials.
+    """
     projects = tmp_path / "projects"
     projects.mkdir()
+    config_text = Path("config.example.toml").read_text(encoding="utf-8")
+    config_text = config_text.replace('"/home/youruser/Projects"', json.dumps(str(projects)))
+    config_text = config_text.replace('mode = "instruction-driven"', 'mode = "strategy-driven"')
+    config = tmp_path / "config.toml"
+    config.write_text(config_text, encoding="utf-8")
+    env = tmp_path / ".env"
+    env.write_text(
+        "KIMI_API_KEY=synthetic-kimi\n"
+        "DEEPSEEK_API_KEY=synthetic-deepseek\n"
+        "TELEGRAM_BOT_TOKEN=123456789:SYNTHETIC_TELEGRAM_TOKEN\n"
+        "TELEGRAM_OWNER_ID=424242\n",
+        encoding="utf-8",
+    )
+    env.chmod(0o600)
+    base = load_settings(
+        root=PROJECT_ROOT,
+        config_path=config,
+        env_path=env,
+        check_env_permissions=False,
+    )
     app = base.app.model_copy(update={"data_dir": str(tmp_path / "var")})
     security = base.security.model_copy(update={"allowed_project_roots": [str(projects)]})
     secrets = base.secrets.model_copy(update={"telegram_owner_id": OWNER_ID})
     settings = base.model_copy(update={"app": app, "security": security, "secrets": secrets})
     settings.ensure_runtime_dirs()
     return settings
+
+
+@pytest.fixture
+def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Settings:
+    # Isolate from credentials and provider switches exported in the user's shell.
+    for key in (
+        "KIMI_BASE_URL",
+        "KIMI_MODEL",
+        "DEEPSEEK_BASE_URL",
+        "DEEPSEEK_MODEL",
+        "OPENAI_API_KEY",
+        "OPENAI_COMPATIBLE_API_KEY",
+        "GITHUB_TOKEN",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("KIMI_API_KEY", "synthetic-kimi")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "synthetic-deepseek")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123456789:SYNTHETIC_TELEGRAM_TOKEN")
+    monkeypatch.setenv("TELEGRAM_OWNER_ID", str(OWNER_ID))
+    return _isolated_settings(tmp_path)
 
 
 @pytest.fixture

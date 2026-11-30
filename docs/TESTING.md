@@ -18,7 +18,7 @@ ai-supervisor config-audit
 
 | Проверка | Результат |
 |---|---|
-| `pytest -q` | **250 passed, 4 skipped** |
+| `pytest -q` | **251 passed, 4 skipped** |
 | Statement coverage | **69%** |
 | Branch coverage | **53%** |
 | Combined coverage | **65%** |
@@ -30,10 +30,16 @@ ai-supervisor config-audit
 Coverage не доказывает production correctness. Telegram Bot API, production SQLite,
 реальная GitHub-публикация и платный DeepSeek/Kimi endpoint в этом прогоне не использовались.
 
-Тесты читают локальный `config.toml`; если он переопределяет `[orchestration].mode`, часть
-legacy-тестов, рассчитанных на `strategy-driven`, может вести себя иначе. CI/проверка должны
-использовать явный стратегический config или изолированный fixture; локальный пользовательский
-config не перезаписывается.
+## Test isolation
+
+`tests/conftest.py` создаёт временные `config.toml` и `.env` из `config.example.toml` с
+synthetic credentials. Тесты не читают пользовательский `config.toml`, `.env` или
+orchestration mode. Fixture явно использует `strategy-driven`; instruction-driven тесты
+переключают режим локально. Полный suite проходит независимо от выбранного пользователем
+режима, локальный config не перезаписывается.
+
+Live Kimi tests запускаются только при `AI_SUPERVISOR_RUN_LIVE_KIMI=1` и требуют явный
+`AI_SUPERVISOR_LIVE_CONFIG`; обычный suite их не запускает.
 
 ## Integration / mock
 

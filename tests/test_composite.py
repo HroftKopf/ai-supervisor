@@ -427,15 +427,15 @@ async def test_identical_import_needs_no_fake_change(orchestrator, project, tmp_
 
 
 @pytest.mark.asyncio
-async def test_stage_recovery_preserves_completed_and_resets_running(database, project) -> None:
+async def test_stage_recovery_preserves_completed_and_resets_running(
+    database, project, settings
+) -> None:
     # Use the same DB services directly; no orchestrator needed for state semantics.
-    from ai_supervisor.config import load_settings
     from ai_supervisor.memory.conversations import ConversationService
     from ai_supervisor.memory.stages import TaskStageService
     from ai_supervisor.memory.tasks import TaskService
 
-    current_settings = load_settings(check_env_permissions=False)
-    conversations = ConversationService(database, current_settings)
+    conversations = ConversationService(database, settings)
     conversation = await conversations.get_or_create_conversation(424242, project.id)
     tasks = TaskService(database)
     task = await tasks.create(project.id, conversation.id, "recovery", max_rework=3)
