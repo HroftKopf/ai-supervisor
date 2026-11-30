@@ -11,6 +11,10 @@ class Button:
     callback_data: str = ""
     url: str | None = None
 
+    def __post_init__(self) -> None:
+        if self.callback_data and len(self.callback_data.encode("utf-8")) > 64:
+            raise ValueError("Telegram callback_data must not exceed 64 UTF-8 bytes")
+
 
 @dataclass(slots=True)
 class Attachment:

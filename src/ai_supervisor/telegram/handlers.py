@@ -41,6 +41,7 @@ HELP_TEXT = """AI Supervisor — команды
 /diff [id] — git diff задачи
 /report [id] — отчёт по задаче
 /approve [id] — подтвердить ожидающее действие
+/accept <task_id> — принять проверенный результат (telegram callback использует короткий token)
 /reject [id] — отклонить подтверждение
 /stop [id] — остановить задачу
 /cancel [id] — отменить задачу (алиас /stop)
@@ -102,6 +103,7 @@ class Handlers:
         r.message.register(self.cmd_request, Command("request"))
         r.message.register(self.cmd_amend, Command("amend"))
         r.message.register(self.cmd_revisions, Command("revisions"))
+        r.message.register(self.cmd_accept, Command("accept"))
         r.message.register(self.cmd_task_info, Command("task_info"))
         r.message.register(self.cmd_queue, Command("queue"))
         r.message.register(self.cmd_status, Command("status"))
@@ -489,6 +491,17 @@ class Handlers:
             return
         await self.orchestrator.show_revisions(
             task_id,
+            message.from_user.id,
+            message.chat.id,  # type: ignore[union-attr]
+        )
+
+    async def cmd_accept(self, message: Message) -> None:
+        parts = (message.text or "").split()
+        if len(parts) != 2 or not parts[1].isdigit():
+            await self.notifier.send_text(message.chat.id, "Использование: /accept <task_id>")
+            return
+        await self.orchestrator.accept_task(
+            int(parts[1]),
             message.from_user.id,
             message.chat.id,  # type: ignore[union-attr]
         )
@@ -980,7 +993,7 @@ class Handlers:
         chat_id = callback.message.chat.id
         user_id = callback.from_user.id
         await callback.answer("Принято")
-        task_arg, _, callback_hash = arg.partition(":")
+        task_arg, _, _callback_hash = arg.partition(":")
         task_id = int(task_arg) if task_arg.isdigit() else None
         try:
             if action == "ui" and data.startswith("ui:mode:"):
@@ -1033,16 +1046,15 @@ class Handlers:
                 )
             elif action == "rep" and task_id is not None:
                 await self.orchestrator.send_report(task_id, chat_id)
-            elif action == "acc" and task_id is not None:
-                if not callback_hash:
-                    await self.notifier.send_text(
-                        chat_id,
-                        "Старый callback принятия не содержит fingerprint результата; "
-                        "принятие отклонено. Откройте актуальный отчёт задачи.",
-                    )
+            elif action == "acpt":
+                if task_id is None:
+                    await self.notifier.send_text(chat_id, "Некорректный acceptance token.")
                     return
-                await self.orchestrator.accept_task(
-                    task_id, user_id, chat_id, expected_manifest_hash=callback_hash
+                await self.orchestrator.accept_by_approval(task_id, user_id, chat_id)
+            elif action == "acc":
+                await self.notifier.send_text(
+                    chat_id,
+                    "Устаревший acceptance callback отклонён; откройте актуальный отчёт задачи.",
                 )
             elif action == "rew" and task_id is not None:
                 await self.orchestrator.rework_task(task_id, user_id, chat_id)

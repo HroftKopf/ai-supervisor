@@ -66,7 +66,7 @@ source id, transactional task/binding rollback, existing task discovery, classif
 lifecycle, cancellation, long-request rejection, redaction, immutable fields, owner authorization,
 v9→v10 migration preserving tasks/memory.
 
-Current full suite: **218 passed, 4 skipped**; coverage **69% statements / 52% branches**.
+Current full suite: **227 passed, 4 skipped**; coverage **69% statements / 52% branches**.
 
 ## Owner amendments / request revisions
 
@@ -121,17 +121,26 @@ published/merged rejection, session/worktree retirement and preservation, status
 - Evidence is recomputed after the reviewer call; changes during review block acceptance.
 - `AcceptanceGate` verifies task status, active revision, spec, evidence/manifest integrity, review
   binding/verdict, HEAD, branch SHA, base branch and permission policy.
-- Acceptance callbacks carry the manifest fingerprint; old callbacks without a fingerprint are
-  rejected. Merge approvals include revision/manifest/commit binding.
+- Acceptance buttons use a short `acpt:<approval_id>` token; Telegram `callback_data` is bounded
+  to 64 UTF-8 bytes by the `Button` type. The token is stored in `approvals` with task, owner,
+  revision, manifest fingerprint, reviewed commit, expiry and single-use status.
+- Old `acc:*` callbacks are rejected. `/accept <task_id>` remains an explicit owner command and
+  runs the same current-evidence gate.
+- Merge approvals include revision/manifest/commit binding.
 - `Workspace.apply` verifies the task branch still points at the reviewed SHA and merges that
   immutable SHA with `--ff-only`, never the mutable branch name.
+- COMPOSITE publish requires completed validation stages, a matching manifest/HEAD, branch SHA,
+  remote/branch/SHA-bound approval and an intact worktree. Final COMPOSITE evidence is manifest-bound.
+  Already-pushed remote equality is recovered without a second push.
 - Already-completed merge recovery verifies the reviewed commit/manifest without requiring the
   worktree to still exist.
 
 Regression tests: unchanged acceptance, dirty worktree, moved branch/base, untracked same-size/
 same-mtime change, nested untracked artifact, external symlink, validation configuration change,
-validation/commit mutation, stale review revision, corrupt/missing manifest, callback fingerprint,
-merge recovery, READ_MODIFY/COMPOSITE existing workflows.
+validation/commit mutation, worktree mutation during reviewer call, stale review revision,
+corrupt/missing manifest, short callback size, mock Telegram adapter, stale/reused/unauthorized
+tokens, COMPOSITE missing validation evidence, post-validation/post-approval SHA move, deterministic
+COMPOSITE workflow, already-pushed recovery, READ_MODIFY/COMPOSITE existing workflows.
 
 ## Provider recovery test matrix
 

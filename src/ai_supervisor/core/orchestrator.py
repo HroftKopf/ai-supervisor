@@ -2138,6 +2138,75 @@ class Orchestrator:
             "remote_changed": changed,
         }
 
+    async def _publication_guard(
+        self, task: TaskRecord, project: ProjectRecord, stage: StageRecord, worktree: Path
+    ) -> str | None:
+        spec = self._spec_for(task)
+        if spec.request_revision != task.request_revision:
+            return "TaskSpec/revision изменились; публикация запрещена"
+        stages = await self.stages.list(task.id)
+        validations = [item for item in stages if item.operation is StageOperation.VALIDATE]
+        if not validations:
+            return "нет обязательного validation stage; публикация без проверки запрещена"
+        for validation in validations:
+            if validation.status not in {StageStatus.COMPLETED, StageStatus.SKIPPED}:
+                return f"validation stage {validation.stage_key} не завершён"
+            if not validation.result:
+                return f"validation stage {validation.stage_key} не сохранил evidence"
+        if not task.head_commit:
+            return "нет проверенного commit SHA"
+        branch = stage.branch or project.base_branch
+        if not stage.merge and not stage.branch and task.branch:
+            branch = task.branch
+        check_branch = task.branch if stage.merge and task.branch else branch
+        branch_result = await git(
+            Path(project.path),
+            "rev-parse",
+            "--verify",
+            f"refs/heads/{check_branch}",
+            check=False,
+        )
+        if branch_result.returncode != 0 or branch_result.stdout.strip() != task.head_commit:
+            return "ветка публикации больше не указывает на проверенный SHA"
+        evidence = self._load_evidence(task)
+        if evidence is None:
+            return "нет сохранённого validation evidence"
+        try:
+            manifest = await build_manifest(
+                project=project,
+                task=task,
+                worktree=worktree,
+                evidence=evidence,
+                spec=spec,
+                validation_content_hash=evidence.validation_content_hash,
+            )
+        except EvidenceError as exc:
+            return f"не удалось подтвердить evidence: {exc}"
+        if manifest.head_sha != task.head_commit:
+            return "HEAD изменился после validation"
+        if manifest.unsafe_paths:
+            return "worktree содержит непроверяемые/sensitive файлы"
+        if stage.approval_id:
+            approval = await self.approvals.get(stage.approval_id)
+            if approval is None or approval.get("status") != "executed":
+                return "publication approval не найден или не исполнен"
+            payload = __import__("json").loads(approval.get("payload_json") or "{}")
+            if payload.get("commit") != task.head_commit:
+                return "SHA изменился после approval"
+            if payload.get("branch") != branch:
+                return "ветка изменилась после approval"
+            try:
+                actual_remote = await remote_url(
+                    Path(project.path), str(payload.get("remote") or stage.remote)
+                )
+            except GitOpsError as exc:
+                return f"remote недоступен: {exc}"
+            if actual_remote != payload.get("remote_url"):
+                return "remote URL изменился после approval"
+        elif not stage.approval_granted:
+            return "публикация требует подтверждения владельца"
+        return None
+
     async def _stage_publish(
         self, task: TaskRecord, project: ProjectRecord, stage: StageRecord
     ) -> dict[str, Any]:
@@ -2145,8 +2214,19 @@ class Orchestrator:
         if not stage.merge and not stage.branch and task.branch:
             branch = task.branch
         repo = Path(project.path).resolve()
+        worktree = Path(task.worktree_path or "")
         actual_remote = await remote_url(repo, stage.remote)
         validate_remote_url(actual_remote)
+        # A missing GitHub token must surface as the existing auth-wait path, not
+        # as a publication-evidence rejection.
+        if not (
+            actual_remote.startswith("https://")
+            and "github.com" in actual_remote
+            and not self.settings.github_token
+        ):
+            reason = await self._publication_guard(task, project, stage, worktree)
+            if reason:
+                raise CompositeError(f"публикация заблокирована: {reason}")
         if stage.merge:
             # Validate credentials/remote before changing the local base branch.
             await remote_branch_sha(repo, stage.remote, branch, auth=self.git_auth)
@@ -2319,13 +2399,35 @@ class Orchestrator:
             detail = "; ".join(issue.evidence or issue.criterion for issue in validation.issues)
             await self._block_task(task.id, f"Финальная проверка не пройдена: {detail}")
             return
+        if spec.request_revision != task.request_revision:
+            await self._block_task(task.id, "COMPOSITE revision изменилась; приёмка запрещена.")
+            return
+        try:
+            manifest = await build_manifest(
+                project=project,
+                task=task,
+                worktree=worktree,
+                evidence=evidence,
+                spec=spec,
+                validation_content_hash=evidence.validation_content_hash,
+            )
+        except EvidenceError as exc:
+            await self._block_task(task.id, f"COMPOSITE evidence integrity: {exc}")
+            return
+        if manifest.unsafe_paths or manifest.head_sha != evidence.head_commit:
+            await self._block_task(
+                task.id, "COMPOSITE evidence содержит непроверяемые файлы или неверный HEAD."
+            )
+            return
         review = ReviewResult(
             verdict=ReviewVerdict.APPROVED,
             summary="Все этапы COMPOSITE завершены; детерминированная проверка пройдена.",
         )
+        review = self._bind_review(review, task, spec, manifest)
         task = await self.tasks.update_fields(
             task.id,
             evidence_json=evidence.model_dump_json(),
+            evidence_manifest_json=manifest.model_dump_json(),
             review_json=review.model_dump_json(),
             head_commit=evidence.head_commit,
             error=None,
@@ -2519,6 +2621,26 @@ class Orchestrator:
         await self.tasks.update_fields(task.id, review_json=review.model_dump_json())
         await self._request_task_approval(task, review.summary)
 
+    async def _acceptance_token(self, task: TaskRecord) -> int | None:
+        manifest = parse_manifest(task.evidence_manifest_json)
+        review = task.review
+        if manifest is None or review is None:
+            return None
+        return await self.approvals.request(
+            action=Action.ACCEPT_RESULT,
+            payload={
+                "kind": "acceptance",
+                "task_id": task.id,
+                "owner_id": self.settings.owner_id,
+                "request_revision": task.request_revision,
+                "manifest_fingerprint": manifest.manifest_hash,
+                "reviewed_commit": manifest.head_sha,
+            },
+            created_by=self.settings.owner_id,
+            task_id=task.id,
+            ttl_seconds=86400,
+        )
+
     @staticmethod
     def _bind_review(review: Any, task: TaskRecord, spec: TaskSpec, manifest: Any) -> Any:
         return review.model_copy(
@@ -2560,6 +2682,23 @@ class Orchestrator:
         mode = await self.conversations.get_ui_mode(self._chat_for_task(task))
         stages = await self.stages.list(task.id)
         await self.progress.update(task.id, force=True, chat_id=self._chat_for_task(task))
+        token = await self._acceptance_token(task)
+        buttons: list[list[Button]] = []
+        if token is not None:
+            buttons.append(
+                [
+                    Button("Принять", f"acpt:{token}"),
+                    Button("На доработку", f"rew:{task.id}"),
+                ]
+            )
+        else:
+            buttons.append([Button("На доработку", f"rew:{task.id}")])
+        buttons.extend(
+            [
+                [Button("Подробности", f"det:{task.id}"), Button("Diff", f"dif:{task.id}")],
+                [Button("Журнал", f"log:{task.id}"), Button("Откатить", f"rb:{task.id}")],
+            ]
+        )
         await self.notifier.send_text(
             self._chat_for_task(task),
             completion_card(
@@ -2570,14 +2709,7 @@ class Orchestrator:
                 stages=stages,
                 mode=mode,
             ),
-            [
-                [
-                    Button("Принять", f"acc:{task.id}:{self._acceptance_hash(task)}"),
-                    Button("На доработку", f"rew:{task.id}"),
-                ],
-                [Button("Подробности", f"det:{task.id}"), Button("Diff", f"dif:{task.id}")],
-                [Button("Журнал", f"log:{task.id}"), Button("Откатить", f"rb:{task.id}")],
-            ],
+            buttons,
             parse_mode="HTML",
         )
         await self.conversations.add_message(
@@ -2590,6 +2722,41 @@ class Orchestrator:
                 "status": TaskStatus.WAITING_APPROVAL.value,
             },
         )
+
+    async def accept_by_approval(self, approval_id: int, user_id: int, chat_id: int) -> None:
+        self._assert_owner(user_id)
+        self._assert_owner_chat(chat_id)
+        approval = await self.approvals.get(approval_id)
+        if approval is None:
+            await self.notifier.send_text(chat_id, "Acceptance token не найден.")
+            return
+        if approval["action"] != Action.ACCEPT_RESULT.value:
+            await self.notifier.send_text(chat_id, "Этот token не является acceptance token.")
+            return
+        if int(approval["created_by"] or 0) != user_id:
+            await self.notifier.send_text(
+                chat_id, "Acceptance token принадлежит другому владельцу."
+            )
+            return
+        try:
+            await self.approvals.approve_pending(approval_id, user_id=user_id)
+            payload = await self.approvals.consume(
+                approval_id, user_id=user_id, action=Action.ACCEPT_RESULT
+            )
+        except (ApprovalError, PermissionDenied) as exc:
+            await self.notifier.send_text(chat_id, f"Acceptance token отклонён: {exc}")
+            return
+        task_id = int(payload.get("task_id") or 0)
+        task = await self.tasks.get(task_id)
+        expected_hash = str(payload.get("manifest_fingerprint") or "")
+        if int(payload.get("request_revision") or 0) != task.request_revision:
+            await self.notifier.send_text(chat_id, "Acceptance token относится к старой revision.")
+            return
+        manifest = parse_manifest(task.evidence_manifest_json)
+        if manifest is None or manifest.head_sha != payload.get("reviewed_commit"):
+            await self.notifier.send_text(chat_id, "Acceptance token относится к другому commit.")
+            return
+        await self.accept_task(task_id, user_id, chat_id, expected_manifest_hash=expected_hash)
 
     @_locked_action
     async def accept_task(
@@ -3812,24 +3979,26 @@ class Orchestrator:
         except Exception:
             return None
 
-    @staticmethod
-    def _acceptance_hash(task: TaskRecord) -> str:
-        manifest = parse_manifest(task.evidence_manifest_json)
-        return manifest.manifest_hash if manifest else "none"
-
     async def _send_report_with_buttons(self, task: TaskRecord, report: str) -> None:
         chat_id = self._chat_for_task(task)
-        buttons = [
-            [
-                Button("Принять изменения", f"acc:{task.id}:{self._acceptance_hash(task)}"),
-                Button("На доработку", f"rew:{task.id}"),
-            ],
+        token = await self._acceptance_token(task)
+        buttons: list[list[Button]] = []
+        if token is not None:
+            buttons.append(
+                [
+                    Button("Принять изменения", f"acpt:{token}"),
+                    Button("На доработку", f"rew:{task.id}"),
+                ]
+            )
+        else:
+            buttons.append([Button("На доработку", f"rew:{task.id}")])
+        buttons.append(
             [
                 Button("Показать diff", f"dif:{task.id}"),
                 Button("Логи", f"log:{task.id}"),
                 Button("Откатить", f"rb:{task.id}"),
-            ],
-        ]
+            ]
+        )
         await self.notifier.send_text(chat_id, report, buttons)
 
     def _worker_prompt(

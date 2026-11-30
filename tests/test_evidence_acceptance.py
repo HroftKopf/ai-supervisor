@@ -269,3 +269,110 @@ async def test_change_during_commit_blocks_acceptance(orchestrator, project, mon
     task = await tasks.get(1)
     assert task.status is not TaskStatus.WAITING_APPROVAL
     assert "commit" in (task.error or "").lower() or "изменился" in (task.error or "")
+
+
+@pytest.mark.asyncio
+async def test_acceptance_callback_is_short_and_single_use(orchestrator, project) -> None:
+    from ai_supervisor.core.permissions import PermissionDenied
+
+    orch, _supervisor, _workers, notifier, _projects, tasks = orchestrator
+    task = await _waiting_task(orch, tasks, project)
+    buttons = notifier.messages[-1][2] or []
+    flat = [button for row in buttons for button in row]
+    assert flat and all(len(button.callback_data.encode("utf-8")) <= 64 for button in flat)
+    token_buttons = [button for button in flat if button.callback_data.startswith("acpt:")]
+    assert len(token_buttons) == 1
+    approval_id = int(token_buttons[0].callback_data.split(":", 1)[1])
+    with pytest.raises(PermissionDenied):
+        await orch.accept_by_approval(approval_id, 1, 424242)
+    await orch.accept_by_approval(approval_id, 424242, 424242)
+    assert (await tasks.get(task.id)).status is TaskStatus.COMPLETED
+    # Token is single-use and cannot accept another result.
+    await orch.accept_by_approval(approval_id, 424242, 424242)
+    assert (await tasks.get(task.id)).status is TaskStatus.COMPLETED
+
+
+@pytest.mark.asyncio
+async def test_stale_acceptance_token_rejected_after_revision(orchestrator, project) -> None:
+    orch, _supervisor, _workers, notifier, _projects, tasks = orchestrator
+    task = await _waiting_task(orch, tasks, project)
+    flat = [button for row in (notifier.messages[-1][2] or []) for button in row]
+    token = next(
+        button.callback_data for button in flat if button.callback_data.startswith("acpt:")
+    )
+    approval_id = int(token.split(":", 1)[1])
+    await orch.tasks.db.execute("UPDATE tasks SET request_revision=2 WHERE id=?", (task.id,))
+    await orch.accept_by_approval(approval_id, 424242, 424242)
+    assert (await tasks.get(task.id)).status is TaskStatus.WAITING_APPROVAL
+
+
+@pytest.mark.asyncio
+async def test_buttons_fit_telegram_callback_limit() -> None:
+    from ai_supervisor.core.interfaces import Button
+
+    with pytest.raises(ValueError, match="64"):
+        Button("too long", "x" * 65)
+
+
+@pytest.mark.asyncio
+async def test_acceptance_button_passes_through_telegram_adapter(settings) -> None:
+    from types import SimpleNamespace
+
+    from aiogram import Bot
+    from aiogram.client.session.base import BaseSession
+
+    from ai_supervisor.core.interfaces import Button
+    from ai_supervisor.telegram.notifications import BotNotifier
+
+    class MockSession(BaseSession):
+        def __init__(self) -> None:
+            super().__init__()
+            self.methods: list[object] = []
+
+        async def make_request(self, bot, method, timeout=None):
+            self.methods.append(method)
+            return SimpleNamespace(message_id=321)
+
+        async def stream_content(self, *args, **kwargs):
+            yield b""
+
+        async def close(self) -> None:
+            return None
+
+    session = MockSession()
+    bot = Bot("123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", session=session)
+    try:
+        notifier = BotNotifier(bot, settings)
+        await notifier.send_text(
+            424242,
+            "acceptance",
+            [[Button("Принять", "acpt:42")]],
+        )
+    finally:
+        await bot.session.close()
+    assert session.methods
+    markup = session.methods[0].reply_markup
+    callback = markup.inline_keyboard[0][0].callback_data
+    assert callback == "acpt:42"
+    assert len(callback.encode("utf-8")) <= 64
+
+
+@pytest.mark.asyncio
+async def test_worktree_change_during_reviewer_blocks_acceptance(orchestrator, project) -> None:
+    orch, supervisor, _workers, _notifier, _projects, tasks = orchestrator
+    original_review = supervisor.review
+
+    async def review_then_mutate(**kwargs):
+        result = await original_review(**kwargs)
+        task = await tasks.get(int(kwargs["task_id"]))
+        worktree = Path(task.worktree_path or "")
+        (worktree / "review-race.txt").write_text("changed during review", encoding="utf-8")
+        return result
+
+    supervisor.review = review_then_mutate  # type: ignore[method-assign]
+    await orch.handle_incoming(
+        IncomingMessage(chat_id=424242, user_id=424242, text="change README during review")
+    )
+    await _wait_task(orch)
+    task = await tasks.get(1)
+    assert task.status is not TaskStatus.WAITING_APPROVAL
