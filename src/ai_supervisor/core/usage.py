@@ -24,6 +24,9 @@ class UsageTotals:
     cache_write_tokens: int = 0
     reasoning_tokens: int = 0
     requests: int = 0
+    uncached_input_tokens: int = 0
+    provider_attempts: int = 0
+    retry_attempts: int = 0
     duration_ms: int = 0
     errors: int = 0
     cost: float = 0.0
@@ -62,19 +65,29 @@ class UsageService:
         stage_id: int | None = None,
         reasoning_profile: str | None = None,
         orchestration_mode: str | None = None,
+        usage_source: str | None = None,
     ) -> None:
         if usage.requests == 0 and usage.total_tokens == 0:
             return
-        cost, currency = self.estimate_cost_amount(usage, provider, model)
+        price = self.settings.usage.price_for(provider, model)
+        if price is None or not price.configured:
+            cost: float | None = None
+            currency = ""
+            cost_status = "unavailable"
+        else:
+            cost, currency = self.estimate_cost_amount(usage, provider, model)
+            cost_status = "estimated"
+        uncached_input = max(0, usage.input_tokens - usage.cached_tokens - usage.cache_write_tokens)
         await self.db.execute(
             """
             INSERT INTO usage_events(task_id, project_id, provider, model, input_tokens,
                 output_tokens, cached_tokens, cache_write_tokens, reasoning_tokens, requests,
-                duration_ms, error_category, cost, currency, prompt_version, role,
+                uncached_input_tokens, provider_attempts, retry_attempts, usage_source,
+                duration_ms, error_category, cost, cost_status, currency, prompt_version, role,
                 routing_level, context_chars, raw_usage_json, request_id,
                 logical_call_id, attempt_id, provider_id, account_scope_id,
                 stage_id, reasoning_profile, orchestration_mode, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 task_id,
@@ -87,9 +100,14 @@ class UsageService:
                 usage.cache_write_tokens,
                 usage.reasoning_tokens,
                 usage.requests,
+                uncached_input,
+                usage.provider_attempts or None,
+                usage.retry_attempts,
+                usage_source or ("provider_reported" if usage.requests else "unknown"),
                 max(0, duration_ms or usage.duration_ms),
                 error_category,
                 cost,
+                cost_status,
                 currency,
                 prompt_version,
                 role,
@@ -119,6 +137,9 @@ class UsageService:
                    COALESCE(SUM(cache_write_tokens),0) AS cache_write_tokens,
                    COALESCE(SUM(reasoning_tokens),0) AS reasoning_tokens,
                    COALESCE(SUM(requests),0) AS requests,
+                   COALESCE(SUM(uncached_input_tokens),0) AS uncached_input_tokens,
+                   COALESCE(SUM(provider_attempts),0) AS provider_attempts,
+                   COALESCE(SUM(retry_attempts),0) AS retry_attempts,
                    COALESCE(SUM(duration_ms),0) AS duration_ms,
                    COALESCE(SUM(CASE WHEN error_category IS NOT NULL THEN 1 ELSE 0 END),0) AS errors,
                    COALESCE(SUM(cost),0) AS cost,
@@ -136,6 +157,9 @@ class UsageService:
             cache_write_tokens=int(row["cache_write_tokens"]),
             reasoning_tokens=int(row["reasoning_tokens"]),
             requests=int(row["requests"]),
+            uncached_input_tokens=int(row["uncached_input_tokens"]),
+            provider_attempts=int(row["provider_attempts"]),
+            retry_attempts=int(row["retry_attempts"]),
             duration_ms=int(row["duration_ms"]),
             errors=int(row["errors"]),
             cost=float(row["cost"] or 0.0),
@@ -210,6 +234,9 @@ class UsageService:
                    COALESCE(SUM(cache_write_tokens),0) AS cache_write_tokens,
                    COALESCE(SUM(reasoning_tokens),0) AS reasoning_tokens,
                    COALESCE(SUM(requests),0) AS requests,
+                   COALESCE(SUM(uncached_input_tokens),0) AS uncached_input_tokens,
+                   COALESCE(SUM(provider_attempts),0) AS provider_attempts,
+                   COALESCE(SUM(retry_attempts),0) AS retry_attempts,
                    COALESCE(SUM(duration_ms),0) AS duration_ms,
                    COALESCE(SUM(CASE WHEN error_category IS NOT NULL THEN 1 ELSE 0 END),0) AS errors,
                    COALESCE(SUM(cost),0) AS cost,
@@ -234,6 +261,43 @@ class UsageService:
             )
         return result
 
+    async def by_orchestration_mode(self) -> dict[str, UsageTotals]:
+        rows = await self.db.fetchall(
+            """
+            SELECT COALESCE(orchestration_mode, 'unknown') AS mode,
+                   COALESCE(SUM(input_tokens),0) AS input_tokens,
+                   COALESCE(SUM(output_tokens),0) AS output_tokens,
+                   COALESCE(SUM(cached_tokens),0) AS cached_tokens,
+                   COALESCE(SUM(cache_write_tokens),0) AS cache_write_tokens,
+                   COALESCE(SUM(reasoning_tokens),0) AS reasoning_tokens,
+                   COALESCE(SUM(requests),0) AS requests,
+                   COALESCE(SUM(uncached_input_tokens),0) AS uncached_input_tokens,
+                   COALESCE(SUM(provider_attempts),0) AS provider_attempts,
+                   COALESCE(SUM(retry_attempts),0) AS retry_attempts,
+                   COALESCE(SUM(duration_ms),0) AS duration_ms,
+                   COALESCE(SUM(cost),0) AS cost,
+                   COALESCE(MAX(currency),'') AS currency
+            FROM usage_events GROUP BY mode
+            """
+        )
+        result: dict[str, UsageTotals] = {}
+        for row in rows:
+            result[str(row["mode"])] = UsageTotals(
+                input_tokens=int(row["input_tokens"]),
+                output_tokens=int(row["output_tokens"]),
+                cached_tokens=int(row["cached_tokens"]),
+                cache_write_tokens=int(row["cache_write_tokens"]),
+                reasoning_tokens=int(row["reasoning_tokens"]),
+                requests=int(row["requests"]),
+                uncached_input_tokens=int(row["uncached_input_tokens"]),
+                provider_attempts=int(row["provider_attempts"]),
+                retry_attempts=int(row["retry_attempts"]),
+                duration_ms=int(row["duration_ms"]),
+                cost=float(row["cost"] or 0),
+                currency=str(row["currency"] or ""),
+            )
+        return result
+
     async def by_role(self, *, task_id: int | None = None) -> dict[str, UsageTotals]:
         where = "WHERE task_id = ?" if task_id is not None else ""
         params: tuple[Any, ...] = (task_id,) if task_id is not None else ()
@@ -244,7 +308,11 @@ class UsageService:
             f"COALESCE(SUM(cached_tokens),0) AS cached_tokens, "
             f"COALESCE(SUM(cache_write_tokens),0) AS cache_write_tokens, "
             f"COALESCE(SUM(reasoning_tokens),0) AS reasoning_tokens, "
-            f"COALESCE(SUM(requests),0) AS requests, COALESCE(SUM(duration_ms),0) AS duration_ms, "
+            f"COALESCE(SUM(requests),0) AS requests, "
+            f"COALESCE(SUM(uncached_input_tokens),0) AS uncached_input_tokens, "
+            f"COALESCE(SUM(provider_attempts),0) AS provider_attempts, "
+            f"COALESCE(SUM(retry_attempts),0) AS retry_attempts, "
+            f"COALESCE(SUM(duration_ms),0) AS duration_ms, "
             f"COALESCE(SUM(cost),0) AS cost, COALESCE(MAX(currency),'') AS currency "
             f"FROM usage_events {where} GROUP BY role",
             params,
@@ -258,6 +326,9 @@ class UsageService:
                 cache_write_tokens=int(row["cache_write_tokens"]),
                 reasoning_tokens=int(row["reasoning_tokens"]),
                 requests=int(row["requests"]),
+                uncached_input_tokens=int(row["uncached_input_tokens"]),
+                provider_attempts=int(row["provider_attempts"]),
+                retry_attempts=int(row["retry_attempts"]),
                 duration_ms=int(row["duration_ms"]),
                 cost=float(row["cost"] or 0),
                 currency=str(row["currency"] or ""),
@@ -296,6 +367,9 @@ class UsageService:
                    COALESCE(SUM(cache_write_tokens),0) AS cache_write_tokens,
                    COALESCE(SUM(reasoning_tokens),0) AS reasoning_tokens,
                    COALESCE(SUM(requests),0) AS requests,
+                   COALESCE(SUM(uncached_input_tokens),0) AS uncached_input_tokens,
+                   COALESCE(SUM(provider_attempts),0) AS provider_attempts,
+                   COALESCE(SUM(retry_attempts),0) AS retry_attempts,
                    COALESCE(SUM(duration_ms),0) AS duration_ms,
                    COALESCE(SUM(CASE WHEN error_category IS NOT NULL THEN 1 ELSE 0 END),0) AS errors,
                    COALESCE(SUM(cost),0) AS cost,
@@ -313,9 +387,50 @@ class UsageService:
                 cache_write_tokens=int(row["cache_write_tokens"]),
                 reasoning_tokens=int(row["reasoning_tokens"]),
                 requests=int(row["requests"]),
+                uncached_input_tokens=int(row["uncached_input_tokens"]),
+                provider_attempts=int(row["provider_attempts"]),
+                retry_attempts=int(row["retry_attempts"]),
                 duration_ms=int(row["duration_ms"]),
                 errors=int(row["errors"]),
                 cost=float(row["cost"] or 0.0),
+                currency=str(row["currency"] or ""),
+            )
+        return result
+
+    async def by_stage(self) -> dict[tuple[int | None, str], UsageTotals]:
+        rows = await self.db.fetchall(
+            """
+            SELECT stage_id, COALESCE(role,'unknown') AS role,
+                   COUNT(*) AS events,
+                   COALESCE(SUM(input_tokens),0) AS input_tokens,
+                   COALESCE(SUM(output_tokens),0) AS output_tokens,
+                   COALESCE(SUM(cached_tokens),0) AS cached_tokens,
+                   COALESCE(SUM(cache_write_tokens),0) AS cache_write_tokens,
+                   COALESCE(SUM(reasoning_tokens),0) AS reasoning_tokens,
+                   COALESCE(SUM(requests),0) AS requests,
+                   COALESCE(SUM(uncached_input_tokens),0) AS uncached_input_tokens,
+                   COALESCE(SUM(provider_attempts),0) AS provider_attempts,
+                   COALESCE(SUM(retry_attempts),0) AS retry_attempts,
+                   COALESCE(SUM(duration_ms),0) AS duration_ms,
+                   COALESCE(SUM(cost),0) AS cost,
+                   COALESCE(MAX(currency),'') AS currency
+            FROM usage_events GROUP BY stage_id, role
+            """
+        )
+        result: dict[tuple[int | None, str], UsageTotals] = {}
+        for row in rows:
+            result[(row["stage_id"], str(row["role"]))] = UsageTotals(
+                input_tokens=int(row["input_tokens"]),
+                output_tokens=int(row["output_tokens"]),
+                cached_tokens=int(row["cached_tokens"]),
+                cache_write_tokens=int(row["cache_write_tokens"]),
+                reasoning_tokens=int(row["reasoning_tokens"]),
+                requests=int(row["requests"]),
+                uncached_input_tokens=int(row["uncached_input_tokens"]),
+                provider_attempts=int(row["provider_attempts"]),
+                retry_attempts=int(row["retry_attempts"]),
+                duration_ms=int(row["duration_ms"]),
+                cost=float(row["cost"] or 0),
                 currency=str(row["currency"] or ""),
             )
         return result
@@ -402,6 +517,10 @@ class UsageService:
             f"кэш-чтение {totals.cached_tokens:,}, кэш-запись {totals.cache_write_tokens:,}, "
             f"reasoning {totals.reasoning_tokens:,}, запросов {totals.requests:,}"
         ).replace(",", " ")
+        if totals.uncached_input_tokens:
+            text += f", без кэша {totals.uncached_input_tokens:,}".replace(",", " ")
+        if totals.provider_attempts:
+            text += f", попыток провайдера {totals.provider_attempts:,}".replace(",", " ")
         if totals.cost > 0 and totals.currency:
             text += f", факт. стоимость {totals.cost:.4f} {totals.currency}"
             display = self.settings.usage.display_currency

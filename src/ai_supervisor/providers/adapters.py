@@ -432,7 +432,7 @@ class OpenAIProvider:
             output_text = getattr(response, "output_text", None)
             if output_text:
                 text_parts.append(str(output_text))
-        usage = TokenUsage()
+        usage = TokenUsage(provider_attempts=1)
         raw_usage: dict[str, Any] = {}
         usage_obj = getattr(response, "usage", None)
         if usage_obj is not None:
@@ -453,6 +453,7 @@ class OpenAIProvider:
                 cached_tokens=int(cached or 0),
                 reasoning_tokens=int(reasoning_tokens or 0),
                 requests=1,
+                provider_attempts=1,
             )
         status = str(getattr(response, "status", "") or "")
         details = getattr(response, "incomplete_details", None)

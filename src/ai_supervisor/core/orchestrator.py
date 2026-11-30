@@ -1532,6 +1532,7 @@ class Orchestrator:
                     project_id=project.id,
                     role="executor",
                     orchestration_mode=self.settings.orchestration.mode,
+                    usage_source="harness_events",
                 )
             task = await self.tasks.update_fields(
                 task.id,
@@ -2599,6 +2600,7 @@ class Orchestrator:
                 role="executor",
                 stage_id=stage.id,
                 orchestration_mode=self.settings.orchestration.mode,
+                usage_source="harness_events",
             )
         await self.tasks.update_fields(task.id, session_id=result.session_id)
         if not result.completed:

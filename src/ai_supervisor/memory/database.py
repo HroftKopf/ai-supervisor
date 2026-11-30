@@ -11,7 +11,7 @@ from typing import Any
 
 import aiosqlite
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 
 
 def iso_now() -> str:
@@ -258,9 +258,14 @@ CREATE TABLE IF NOT EXISTS usage_events (
     cache_write_tokens INTEGER NOT NULL DEFAULT 0,
     reasoning_tokens INTEGER NOT NULL DEFAULT 0,
     requests INTEGER NOT NULL DEFAULT 0,
+    uncached_input_tokens INTEGER,
+    provider_attempts INTEGER,
+    retry_attempts INTEGER,
+    usage_source TEXT,
     duration_ms INTEGER NOT NULL DEFAULT 0,
     error_category TEXT,
     cost REAL,
+    cost_status TEXT,
     currency TEXT,
     prompt_version TEXT,
     role TEXT,
@@ -587,6 +592,11 @@ class Database:
             },
             "usage_events": {
                 "raw_usage_json": "TEXT",
+                "uncached_input_tokens": "INTEGER",
+                "provider_attempts": "INTEGER",
+                "retry_attempts": "INTEGER",
+                "usage_source": "TEXT",
+                "cost_status": "TEXT",
                 "orchestration_mode": "TEXT",
                 "request_id": "TEXT",
                 "logical_call_id": "TEXT",

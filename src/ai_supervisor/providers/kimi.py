@@ -226,7 +226,15 @@ class KimiClient:
                     response = await self._stream_once(kwargs, purpose=purpose)
                 elapsed_ms = int((time.monotonic() - started) * 1000)
                 return response.model_copy(
-                    update={"usage": response.usage.model_copy(update={"duration_ms": elapsed_ms})}
+                    update={
+                        "usage": response.usage.model_copy(
+                            update={
+                                "duration_ms": elapsed_ms,
+                                "provider_attempts": attempt,
+                                "retry_attempts": attempt - 1,
+                            }
+                        )
+                    }
                 )
             except KimiQuotaError:
                 raise

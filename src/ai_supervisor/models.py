@@ -598,6 +598,8 @@ class TokenUsage(BaseModel):
     reasoning_tokens: int = Field(default=0, ge=0)
     requests: int = Field(default=0, ge=0)
     duration_ms: int = Field(default=0, ge=0)
+    provider_attempts: int = Field(default=0, ge=0)
+    retry_attempts: int = Field(default=0, ge=0)
     # Explicit call identity; empty means unknown, never silently Kimi.
     provider_id: str = ""
     model_id: str = ""
@@ -618,6 +620,8 @@ class TokenUsage(BaseModel):
             reasoning_tokens=self.reasoning_tokens + other.reasoning_tokens,
             requests=self.requests + other.requests,
             duration_ms=self.duration_ms + other.duration_ms,
+            provider_attempts=self.provider_attempts + other.provider_attempts,
+            retry_attempts=self.retry_attempts + other.retry_attempts,
             provider_id=self.provider_id or other.provider_id,
             model_id=self.model_id or other.model_id,
             request_id=self.request_id or other.request_id,

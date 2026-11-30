@@ -66,7 +66,7 @@ source id, transactional task/binding rollback, existing task discovery, classif
 lifecycle, cancellation, long-request rejection, redaction, immutable fields, owner authorization,
 v9→v10 migration preserving tasks/memory.
 
-Current full suite: **241 passed, 4 skipped**; coverage **69% statements / 53% branches**.
+Current full suite: **245 passed, 4 skipped**; coverage **69% statements / 53% branches**.
 
 ## Owner amendments / request revisions
 
@@ -157,8 +157,22 @@ COMPOSITE workflow, already-pushed recovery, READ_MODIFY/COMPOSITE existing work
 - Existing explicit handlers remain LLM-free fast paths; legacy strategies and mode remain.
 - Versioned global instructions: `prompts/supervisor_instructions.md`; offline benchmark:
   `benchmarks/instruction_driven_offline.py`.
-- Regression suite: **241 passed, 4 skipped**; instruction fixtures show 2→1 supervisor
+- Regression suite: **245 passed, 4 skipped**; instruction fixtures show 2→1 supervisor
   requests for chat and 3→2 for task-shaped workflows (offline estimates, not live usage).
+
+## Usage observability (C.1)
+
+- `usage_events` schema v14 stores derived uncached input, provider attempts, retry
+  attempts, usage source and explicit cost status.
+- Kimi transport attempts are attributed; structured retries merge attempt counts.
+- Unknown pricing is stored as `cost=NULL`, `cost_status='unavailable'`; configured pricing
+  is `estimated`.
+- `by_role`, `by_provider`, `by_model`, `by_stage` and `by_orchestration_mode` expose
+  attribution; legacy rows remain compatible with null/unknown values.
+- Worker usage records `executor`, stage ID where available and `usage_source='harness_events'`;
+  unavailable Harness attempts are not fabricated.
+
+C.1 tests: `tests/test_usage_observability.py` (4 cases). Full suite **245 passed, 4 skipped**.
 
 ## Provider recovery test matrix
 
