@@ -1,3 +1,7 @@
+> Historical snapshot. Current behavior and architecture are documented in the repository
+> README, `docs/ARCHITECTURE.md` and current user/configuration docs. This report is preserved
+> for traceability.
+
 # Phase 2.9 — Stabilization, security and benchmarking
 
 Baseline: `dd3a3cf`; starting suite: 125 passed, 4 skipped; Phase 2.9 final: **250 passed, 4 skipped**.

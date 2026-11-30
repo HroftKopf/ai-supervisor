@@ -92,8 +92,8 @@ OpenAI uses the Responses API; compatible providers use Chat Completions.
 
 ### `[agent_roles]`
 
-One provider per role: `default_provider`, `chat`, `classifier`, `planner`, `reviewer`,
-`summarizer`, `experience`, `analysis`. Allowed providers: `kimi`, `openai`, `openai_compatible`.
+One provider per role: `default_provider`, `supervisor`, `chat`, `classifier`, `planner`,
+`reviewer`, `summarizer`, `experience`, `analysis`. Allowed providers: `kimi`, `openai`, `openai_compatible`.
 There is no automatic fallback between paid APIs. If the selected provider has no credentials,
 the request fails explicitly.
 
@@ -231,8 +231,17 @@ cache_write_per_mtok = 0.0
 currency = "USD"
 ```
 
-Usage stores actual provider/model, normalized tokens, raw provider usage JSON, cache/reasoning
-metrics and cost when a price is configured. Cache/reasoning tokens are not double-counted.
+Usage stores actual provider/model, normalized tokens, derived uncached input, provider/retry
+attempts, usage source, cache/reasoning metrics and cost status:
+
+- `estimated` — a configured price produced a local estimate;
+- `unavailable` — no configured price; `cost` is NULL. This does not mean free;
+- cache/reasoning are subsets of provider totals where applicable and are not double-counted;
+- role/stage/orchestration-mode attribution is stored per event;
+- missing DSH metrics remain unknown and are not fabricated as zero.
+
+Schema v14 also stores `orchestration_mode`. Historical rows remain readable with NULL/unknown
+values.
 
 ### `[recovery]`
 

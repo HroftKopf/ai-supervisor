@@ -1,3 +1,7 @@
+> Historical snapshot. Current behavior and architecture are documented in the repository
+> README, `docs/ARCHITECTURE.md` and current user/configuration docs. This report is preserved
+> for traceability.
+
 # Phase 2.9.3 — Control Plane Optimization report
 
 Baseline: `a8fcb07`. No paid API calls, no production credentials used, no production DB modified.

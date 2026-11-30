@@ -1,3 +1,6 @@
+> Diagnostic snapshot from C.0. C.1–C.4 were implemented later; current status is in
+> [TOKEN_EFFICIENCY.md](../TOKEN_EFFICIENCY.md) and [ORCHESTRATION.md](../ORCHESTRATION.md).
+
 # Token Consumption and Context Efficiency Audit
 
 - Repository: `ai-supervisor`

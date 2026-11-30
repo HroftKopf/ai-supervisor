@@ -1,5 +1,18 @@
 # Changelog
 
+## Phase 2.9.3 — Documentation and architecture refresh
+- README repositioned as security-first provider-agnostic autonomous engineering environment.
+- Added quick start, user guide, architecture, orchestration, providers, token efficiency,
+  troubleshooting, development, roadmap and historical-document navigation.
+- Documented C.0–C.4, schema v14, Context Engine, reviewer payload limits, usage observability.
+- Clarified experimental instruction-driven mode, offline-only benchmark and live-validation gaps.
+- Preserved historical phase reports/audits without rewriting their findings.
+
+## Phase 2.9.3 — C.4 instruction-driven stabilization
+- Experimental `instruction-driven` orchestration with unified supervisor decision.
+- C.1 usage attribution, C.2 role-aware Context Engine, C.3 compact reviewer evidence.
+- Default remains `strategy-driven`; no live A/B or legacy strategy removal.
+
 ## Phase 2.9.3 — Control plane optimization
 - Immutable RequestEnvelope and task intent provenance (schema v7).
 - Provider-scoped quota isolation, canonical roles and per-call raw usage ContextVar.

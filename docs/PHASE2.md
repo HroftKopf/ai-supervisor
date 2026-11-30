@@ -1,3 +1,7 @@
+> Historical snapshot. Current behavior and architecture are documented in the repository
+> README, `docs/ARCHITECTURE.md` and current user/configuration docs. This report is preserved
+> for traceability.
+
 # Phase 2 — модернизация ядра
 
 > Phase 2.5 добавляет исполняемые COMPOSITE-этапы и egress; актуальные результаты см.

@@ -1,3 +1,7 @@
+> Historical snapshot. Current behavior and architecture are documented in the repository
+> README, `docs/ARCHITECTURE.md` and current user/configuration docs. This report is preserved
+> for traceability.
+
 # Phase 2.9.1 — Infrastructure Hardening report
 
 Baseline: `a2e5584`; starting suite: 134 passed, 4 skipped; starting combined coverage: 61%.

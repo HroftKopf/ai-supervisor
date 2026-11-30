@@ -15,5 +15,16 @@ Measures synthetic infrastructure costs on a temporary SQLite database:
 - recovery latency and recovered task count;
 - peak Python memory during context build.
 
-It does not measure model quality or token savings. Live A/B scenarios are documented in
-`docs/PHASE2_9.md`; they must not be run until the owner approves a budget and quota is available.
+It does not measure model quality or token savings.
+
+Instruction-driven A/B/C offline benchmark:
+
+```bash
+python benchmarks/instruction_driven_offline.py
+python benchmarks/instruction_driven_offline.py --json
+```
+
+It compares strategy-baseline, C.4 instruction-driven, and post-C.1–C.3 instruction-driven
+serialized requests/context. Sizes are characters and `chars/4` estimates, not provider tokens.
+No paid request is sent. Live benchmark plan:
+`docs/audits/LIVE_AB_BENCHMARK_PLAN.md`.

@@ -125,6 +125,10 @@ max_selected = 2
 max_project_context_chars = 30000
 max_file_read_bytes = 262144
 max_diff_chars = 80000
+# Reviewer LLM payload is intentionally smaller than stored evidence.
+review_diff_chars = 24000
+review_worker_chars = 2000
+review_surrounding_chars = 8000
 
 [security]
 # Projects must be strict children of one of these roots.

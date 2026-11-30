@@ -1,3 +1,7 @@
+> Historical snapshot. Current behavior and architecture are documented in the repository
+> README, `docs/ARCHITECTURE.md` and current user/configuration docs. This report is preserved
+> for traceability.
+
 # Phase 2.9.3 progress
 
 Baseline for this continuation: `800053c`.

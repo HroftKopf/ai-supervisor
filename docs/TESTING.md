@@ -1,6 +1,6 @@
-# Тестирование
+# Testing and Verification
 
-## Команды
+## Базовые команды
 
 ```bash
 cd ~/Projects/ai-supervisor
@@ -8,103 +8,40 @@ cd ~/Projects/ai-supervisor
 
 ruff check .
 pytest -q
-
-# Реальный DSH runtime + bwrap + локальный Messages mock:
-AI_SUPERVISOR_RUN_INTEGRATION=1 pytest -q tests/test_worker_integration.py
+python scripts/audit_secrets.py
+ai-supervisor config-audit
 ```
 
-## Результаты на окружении разработки
+## Текущий локальный результат
 
-Дата: 2026-11-26.
+Дата фиксации: 2026-11-30.
 
 | Проверка | Результат |
 |---|---|
-| `ruff check .` | все проверки пройдены |
 | `pytest -q` | **250 passed, 4 skipped** |
+| Statement coverage | **69%** |
+| Branch coverage | **53%** |
+| Combined coverage | **65%** |
 | `AI_SUPERVISOR_RUN_INTEGRATION=1 pytest -q tests/test_worker_integration.py` | **2 passed** |
-| `AI_SUPERVISOR_RUN_LIVE_KIMI=1 pytest -q tests/test_kimi_live.py
+| Ruff | без ошибок |
+| Secret audit | `findings=0` |
+| Config audit | без вывода credentials |
 
-# Coverage (branch) and offline infrastructure benchmark:
-coverage run --branch --source=src/ai_supervisor -m pytest -q
-coverage report -m
-python benchmarks/run_offline.py` | **2 passed** |
-| bwrap probe | OK (user namespaces, read-only `/usr`) |
-| DSH runtime `sdk-minimal` init | OK |
-| Реальный DSH turn через mock Messages API | `completed`, usage input=42 output=7 cached=3 requests=1 |
-| Полный orchestrator flow с fake Kimi + real Git | `waiting_approval` → `accept` → `ff-only merge` → `completed` |
+Coverage не доказывает production correctness. Telegram Bot API, production SQLite,
+реальная GitHub-публикация и платный DeepSeek/Kimi endpoint в этом прогоне не использовались.
 
-### Что покрывают unit-тесты
+Тесты читают локальный `config.toml`; если он переопределяет `[orchestration].mode`, часть
+legacy-тестов, рассчитанных на `strategy-driven`, может вести себя иначе. CI/проверка должны
+использовать явный стратегический config или изолированный fixture; локальный пользовательский
+config не перезаписывается.
 
-- Конфигурация: wrong platform model, username instead of numeric owner, `.env` permissions.
-- Redaction: известные секреты, `sk-*`, Telegram token, Bearer, env-переменные.
-- Path traversal и symlink-выход за allowed root; регистрация не-Git пути.
-- Отслеживаемые секретные файлы в репозитории.
-- SQLite WAL/FTS5: сообщения и память переживают reconnect.
-- Конечный автомат: запрет недопустимых переходов.
-- Owner middleware: чужой user ID, group chat, duplicate update_id.
-- Approvals: привязка к user, expiry, single-use, запрет DENIED action.
-- Kimi client: streaming-ассемблинг content/reasoning/tool calls/usage; отсутствие
-  `temperature`/`top_p`; сохранение reasoning_content в assistant message.
-- Оркестратор: chat не создаёт задачу; задача проходит plan → worker → diff → review →
-  waiting_approval → accept → merge; пустой diff не принимается; лимит доработок; stop;
-  запрет второй задачи при ожидании принятия.
-- bwrap probe и отказ от неизвестного sandbox backend; worker netns + egress socket.
-- Egress proxy: allowlisted CONNECT, отказ неизвестному host.
-- COMPOSITE: граф/циклы, маршрутизация executor, approvals, reject, повтор, no-op import,
-  auto-discovery Niri, mock GitHub + bare remote, сохранение completed этапов.
-- SQLite v6: `task_stages`, UI/usage/prompt metadata, structured memory columns; миграция с backup.
-- Git auth: HTTPS askpass, ls-remote/fetch/push через единый слой, SSH passthrough,
-  third-party host без токена, отсутствие токена в env/argv/config, auth-error без ретраев,
-  WAITING_INPUT и продолжение publish.
-- COMPOSITE-отчёты: executor, stage status, commit hash, secret-scan, planning time.
-- Presentation Layer: compact/detailed/debug, HTML escaping, edit/fallback/throttling,
-  restored message_id, approval/error/details cards.
-- Prompt profiles/versions/common safety; request diagnostics; capability/strategy selection.
-- Reviewer root cause: planner_error не отправляет executor на rework; external → RETRY_WAIT.
-- Memory categories/upsert/stale/experience extractor; 39 evaluation scenarios.
-- Provider abstraction: Kimi regression, OpenAI Responses mock, tools, streaming, usage,
-  normalized errors, capability negotiation, independent roles, no fallback.
-- Configuration: grouped↔legacy migration, unknown section/key, wrong types, provider/role
-  validation, env-only-secrets template checks, local config ignored.
-- Typography: Markdown→Telegram HTML, paragraphs/code, vertical spacing and limits.
-- Worker env excludes KIMI/OpenAI/OPENAI_COMPATIBLE keys.
-
-### Что не проверено живьём
-
-- реальный Telegram `getMe`/long polling/кнопки;
-- реальный платный DeepSeek endpoint (вместо него — локальный Messages-совместимый mock);
-- реальная публикация пользовательских файлов на GitHub (использован mock API и временный
-  bare remote).
-
-Kimi API проверен живьём через `AI_SUPERVISOR_RUN_LIVE_KIMI=1` (chat/classify/plan v2/review
-и composite Niri plan), включая `tool_choice=required` и структурное ревью. Повторный прогон
-2026-11-26 после исчерпания 5-часовой квоты вернул HTTP 429 (`KimiQuotaError`); это ограничение
-аккаунта, а не регрессия кода. Live-тесты в общем `pytest` пропущены.
-Telegram-проверку нужно выполнить после настройки и запуска бота:
+## Integration / mock
 
 ```bash
-ai-supervisor doctor
-ai-supervisor run
+AI_SUPERVISOR_RUN_INTEGRATION=1 pytest -q tests/test_worker_integration.py
 ```
 
-`doctor` безопасно проверяет Kimi `/models`, Telegram `getMe`, DSH runtime и bwrap.
-Живой Kimi smoke можно повторить отдельно:
-
-```bash
-AI_SUPERVISOR_RUN_LIVE_KIMI=1 pytest -q tests/test_kimi_live.py
-
-# Coverage (branch) and offline infrastructure benchmark:
-coverage run --branch --source=src/ai_supervisor -m pytest -q
-coverage report -m
-python benchmarks/run_offline.py -s
-```
-Затем создайте тестовую задачу на небольшом проекте и проверьте отчёт, `/diff`, `/logs`,
-кнопки «Принять»/«На доработку»/«Откатить».
-
-## Ручной smoke-тест worker
-
-`scripts/mock_deepseek_api.py` — локальный mock Messages API. Он не вызывает модель и нужен только
-для проверки инфраструктуры.
+Локальный mock Messages API:
 
 ```bash
 python scripts/mock_deepseek_api.py --port 8765 &
@@ -113,27 +50,60 @@ export DEEPSEEK_BASE_URL=http://127.0.0.1.nip.io:8765/v1
 AI_SUPERVISOR_RUN_INTEGRATION=1 pytest -q tests/test_worker_integration.py
 ```
 
-Тест запускает настоящий `DeepSeekHarness` в bwrap и проверяет:
-- инициализацию `sdk-minimal`;
-- patch отключения session-log upload;
-- передачу base URL;
-- сбор usage;
-- завершение `completed`.
+Это проверяет DSH runtime в bwrap, `sdk-minimal`, patch session-log upload, base URL, usage и
+`completed`; модель не вызывается.
 
-## Диагностика
+## Offline benchmarks
 
 ```bash
-ai-supervisor doctor
-journalctl --user -u ai-supervisor.service -n 200 --no-pager
-tail -n 200 var/logs/ai-supervisor.log
+python benchmarks/run_offline.py
+python benchmarks/instruction_driven_offline.py
+python benchmarks/instruction_driven_offline.py --json
 ```
 
-Если worker не стартует, проверьте:
+Оба benchmark не используют платные API. Instruction benchmark измеряет offline serialized
+sizes/estimated tokens, а не quality или live cost.
 
-- `bwrap` установлен и `bwrap --version` работает;
-- `sys.prefix != sys.base_prefix` (запуск из venv);
-- `config/dsh/disable-session-log-upload.yml` существует;
-- `DEEPSEEK_BASE_URL` указывает на Messages-совместимый endpoint;
-- в `var/logs/task-NNNN/attempt-N/worker.stderr.log` нет ENOENT по путям sandbox.
+## Coverage
 
-Логи и diff редактируются redactor'ом, но перед отправкой в issue всё равно проверьте их вручную.
+```bash
+coverage erase
+coverage run --branch --source=src/ai_supervisor -m pytest -q
+coverage report -m
+coverage json -o coverage.json
+```
+
+## Documentation checks
+
+- CLI commands проверяются по `src/ai_supervisor/cli.py`.
+- Telegram commands проверяются по регистрации в `telegram/handlers.py`.
+- Config keys — по `config.py`/`config.example.toml`.
+- Внутренние Markdown links проверяются скриптом/вручную.
+- Mermaid syntax проверяется доступным tooling; если CLI отсутствует, это указывается.
+- Secret audit обязателен перед commit.
+
+## Что покрыто тестами
+
+- config migration/validation, redaction, path traversal, allowed roots;
+- owner middleware/private chat/dedup;
+- approvals/expiry/single-use/action binding;
+- Kimi streaming/tool/reasoning/usage;
+- orchestrator chat/task/rework/stop/accept/merge;
+- COMPOSITE stages/approvals/recovery/publication guards;
+- bwrap/egress/sandbox;
+- SQLite migrations/WAL/FTS5/corruption/lifecycle;
+- GitAuthManager and local Git integration;
+- request dedup/idempotency, revision/amendment isolation;
+- evidence manifests, acceptance gates, instruction-driven decision paths;
+- C.1 usage attribution, C.2 context budgets, C.3 compact review;
+- provider recovery and quota persistence.
+
+## Not verified live
+
+- real Telegram getMe/long polling/buttons;
+- paid Kimi/OpenAI/DeepSeek generation;
+- real GitHub publication against a user repository;
+- provider-specific cache/billing semantics;
+- cross-provider instruction-decision compatibility.
+
+Historical live-Kimi notes (including quota 429) are records, not current guarantees.

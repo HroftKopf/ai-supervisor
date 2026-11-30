@@ -1,3 +1,7 @@
+> Historical snapshot. Current behavior and architecture are documented in the repository
+> README, `docs/ARCHITECTURE.md` and current user/configuration docs. This report is preserved
+> for traceability.
+
 # Phase 2.7 — Adaptive Planning & Experience Memory
 
 Phase 2.7 сохраняет интерфейс, COMPOSITE, GitAuthManager, approvals, sandbox, egress и recovery

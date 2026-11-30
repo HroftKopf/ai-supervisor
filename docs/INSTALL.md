@@ -70,6 +70,16 @@ Nonsecret Kimi/DeepSeek endpoints and model IDs are in `config.toml`
 Для OpenAI задайте `OPENAI_API_KEY` и при необходимости `[providers.openai]`.
 Ключи не передаются worker-процессам.
 
+Orchestration mode по умолчанию — `strategy-driven`. Instruction-driven включается явно:
+
+```toml
+[orchestration]
+mode = "instruction-driven"
+```
+
+Instruction-driven экспериментальный: offline regression tests пройдены, live A/B не выполнялся.
+Перед включением проверьте [ORCHESTRATION.md](ORCHESTRATION.md) и [PROVIDERS.md](PROVIDERS.md).
+
 `config.toml`:
 
 - `security.allowed_project_roots` — реальные корни ваших проектов.

@@ -1,3 +1,7 @@
+> Historical snapshot. Current behavior and architecture are documented in the repository
+> README, `docs/ARCHITECTURE.md` and current user/configuration docs. This report is preserved
+> for traceability.
+
 # Phase 2.6 — Presentation Layer, prompts и routing
 
 Phase 2.6 сохраняет COMPOSITE, GitAuthManager, approvals, sandbox, egress и recovery из 2.5.1
