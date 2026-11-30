@@ -216,8 +216,9 @@ classification/planning shape changes.
 
 ## 10. Limitations
 
-- The full C.2 Context Engine is not implemented; instruction mode reuses the
-  current `ProjectContextBuilder` and bounded conversation/memory helpers.
+- The C.2 Context Engine is implemented as `core/context_engine.py` with role profiles,
+  aggregate budgets and deduplication. Live model-quality validation of those profiles is still
+  pending.
 - No live A/B model-intelligence comparison was run. The default remains
   `strategy-driven`.
 - Instruction decisions use the existing structured-output retry mechanism;

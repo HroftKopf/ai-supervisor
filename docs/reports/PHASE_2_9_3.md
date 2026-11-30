@@ -73,7 +73,7 @@ Migration backup is
 
 ## Verification
 
-- **245 passed, 4 skipped**, synthetic credentials only.
+- **248 passed, 4 skipped**, synthetic credentials only.
 - Offline benchmark after the change (single samples, current host): memory search 0.88–1.04 ms,
   context build 0.43–0.54 ms, state transitions median 3.5–3.6 ms, 20 scheduler jobs 0.28–0.30 ms,
   recovery 0.53–0.57 ms, peak context 25,693 B. These are slower than the Phase 2.9 sample
@@ -107,6 +107,7 @@ inflate the result.
 | Acceptance gate | VERIFIED offline | short approval token; manifest/review/HEAD/branch/base/permission checks; immutable SHA merge |
 | Instruction-driven orchestration | IMPLEMENTED_NOT_VERIFIED | one decision call in experimental mode; offline benchmark only; default remains strategy-driven |
 | Usage observability C.1 | VERIFIED offline | role/stage/mode attribution, derived uncached, attempts, cost status; historical compatibility |
+| Context Engine C.2 | VERIFIED offline | role profiles, aggregate history/memory budget, dedup, snapshot fingerprints |
 | COMPOSITE publication safety | VERIFIED offline | validation-stage + manifest + branch/remote/SHA approval checks; remote recovery |
 | Budget Engine 2.0 | NOT_IMPLEMENTED | no reservation lifecycle/preflight |
 | Context Engine 2.0 | PARTIAL | relevance memory + fresh reviewer worktree; no fragment budgets |

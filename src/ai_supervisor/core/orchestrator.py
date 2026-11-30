@@ -19,6 +19,7 @@ from ai_supervisor.core.acceptance import AcceptanceError, AcceptanceGate
 from ai_supervisor.core.capabilities import capability_block
 from ai_supervisor.core.config_import import ConfigImportError, ConfigImportService
 from ai_supervisor.core.context import ContextError, ProjectContextBuilder
+from ai_supervisor.core.context_engine import ContextEngine
 from ai_supervisor.core.evidence_manifest import (
     EvidenceError,
     build_manifest,
@@ -210,6 +211,7 @@ class Orchestrator:
         self.tasks = tasks
         self.stages = TaskStageService(tasks.db)
         self.experience = ExperienceExtractor(conversations)
+        self.context_engine = ContextEngine(settings, context_builder, conversations)
         self.requests = RequestService(tasks.db)
         self.revisions = RevisionService(tasks.db)
         self.progress = ProgressManager(
@@ -483,6 +485,21 @@ class Orchestrator:
                 "attachments": [attachment.filename for attachment in message.attachments],
             },
         )
+        if self.settings.orchestration.mode == "instruction-driven" and not images:
+            # ContextEngine builds the bounded context once, from the persisted
+            # message that was just added; no preliminary snapshot is needed.
+            await self._handle_instruction_decision(
+                project=project,
+                conversation=conversation,
+                chat_id=message.chat_id,
+                request_id=request_id,
+                text=text,
+                images=[],
+                summary=None,
+                context_messages=[],
+                conversation_block="",
+            )
+            return
         summary, context_messages = await self.conversations.build_context(conversation.id)
         history_messages = [item for item in context_messages if item.id != user_message.id]
         conversation_block = self._conversation_block(history_messages)
@@ -609,16 +626,15 @@ class Orchestrator:
             return
         try:
             await self.usage.ensure_kimi_budget(0)
-            memory_block = await self.conversations.memory_context(
-                project_id=project.id,
+            bundle = await self.context_engine.build(
+                role="supervisor",
+                project=project,
                 conversation_id=conversation.id,
                 query=text,
             )
-            # The decision needs relevant metadata and file names, not a full
-            # second copy of project file contents. The executor reads files itself.
-            project_context = await self.context_builder.build(
-                project, include_files=False, goal=text
-            )
+            memory_block = bundle.memory_block
+            project_context = bundle.project_context
+            conversation_block = bundle.conversation_block
             profile = self.routing.reasoning(self.routing.for_request(text))
             additional_context = ""
             context_requests = 0
@@ -930,14 +946,21 @@ class Orchestrator:
             f"extra_read_paths: {project.extra_read_paths_json}"
         )
 
-    def _conversation_block(self, messages: list[Any]) -> str:
+    def _conversation_block(self, messages: list[Any], *, max_chars: int | None = None) -> str:
+        budget = max_chars or self.settings.memory.max_context_chars
         lines: list[str] = []
-        for message in messages[-12:]:
+        used = 0
+        for message in reversed(messages[-12:]):
             content = self.redactor.redact(message.content.strip())
             if not content:
                 continue
-            lines.append(f"{message.role.upper()}: {content[:3500]}")
-        return "\n\n".join(lines) or "(история пуста)"
+            block = f"{message.role.upper()}: {content[:3500]}"
+            if used + len(block) + 2 > budget and lines:
+                break
+            lines.append(block)
+            used += len(block) + 2
+        lines.reverse()
+        return "\n\n".join(lines)[-budget:] or "(история пуста)"
 
     async def current_project(self, chat_id: int) -> ProjectRecord | None:
         return await self._current_project(chat_id)
@@ -1101,7 +1124,11 @@ class Orchestrator:
                         "task #%s not queued (status=%s); not executing", task.id, task.status
                     )
                     return
-                project_context = await self.context_builder.build(project)
+                project_context = (
+                    await self.context_builder.build(project)
+                    if task.task_type is TaskType.COMPOSITE
+                    else ""
+                )
                 await self.scheduler.run(
                     task.id,
                     lambda: self._execute_task(
@@ -1194,18 +1221,20 @@ class Orchestrator:
             or original_intent
             or (user_messages[-1].content if user_messages else task.title)
         )
-        memory_block = await self.conversations.memory_context(
-            project_id=project.id,
+        bundle = await self.context_engine.build(
+            role="planner",
+            project=project,
             conversation_id=conversation.id,
             query=latest_user,
         )
-        project_context = await self.context_builder.build(project, goal=latest_user)
+        memory_block = bundle.memory_block
+        project_context = bundle.project_context
         requested_level = self.routing.for_request(latest_user)
         plan_profile = self.routing.reasoning(requested_level)
         await self.usage.ensure_kimi_budget(task.id)
         spec, plan_usage = await self.supervisor.plan(
-            project_block=self._project_block(project),
-            conversation_block=self._conversation_block(context_messages),
+            project_block="",
+            conversation_block=bundle.conversation_block,
             memory_block=memory_block,
             project_context=project_context,
             latest_user_message=latest_user,
@@ -1376,7 +1405,14 @@ class Orchestrator:
                 "после сохранения checkpoint. Требуется решение владельца.",
             )
             return True
-        project_context = await self.context_builder.build(project, goal=spec.goal, root=worktree)
+        context_bundle = await self.context_engine.build(
+            role="reviewer",
+            project=project,
+            conversation_id=task.conversation_id,
+            query=spec.goal,
+            root=worktree,
+        )
+        project_context = context_bundle.project_context
         precheck = ReviewGate.precheck(evidence, spec, worktree=worktree)
         if precheck is None:
             await self._try_transition(task.id, TaskStatus.REVIEWING)
