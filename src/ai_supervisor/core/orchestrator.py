@@ -53,6 +53,7 @@ from ai_supervisor.core.permissions import (
 )
 from ai_supervisor.core.redaction import SecretRedactor
 from ai_supervisor.core.request_gateway import RequestTooLarge, build_envelope
+from ai_supervisor.core.review_context import build_review_context
 from ai_supervisor.core.reviewer import ReviewGate, build_report
 from ai_supervisor.core.routing import RoutingLevel, RoutingPolicy
 from ai_supervisor.core.strategies import StrategyLibrary
@@ -1405,14 +1406,25 @@ class Orchestrator:
                 "после сохранения checkpoint. Требуется решение владельца.",
             )
             return True
-        context_bundle = await self.context_engine.build(
-            role="reviewer",
+        review_bundle = build_review_context(
             project=project,
-            conversation_id=task.conversation_id,
-            query=spec.goal,
-            root=worktree,
+            spec=spec,
+            evidence=evidence,
+            manifest=saved_manifest,
+            worktree=worktree,
+            redactor=self.redactor,
+            max_diff_chars=self.settings.context.review_diff_chars,
+            max_worker_chars=self.settings.context.review_worker_chars,
+            max_surrounding_chars=self.settings.context.review_surrounding_chars,
         )
-        project_context = context_bundle.project_context
+        if review_bundle.escalation_required:
+            await self._block_task(
+                task.id,
+                "Reviewer payload incomplete: "
+                + review_bundle.escalation_reason
+                + "; полный evidence сохранён, требуется решение владельца.",
+            )
+            return True
         precheck = ReviewGate.precheck(evidence, spec, worktree=worktree)
         if precheck is None:
             await self._try_transition(task.id, TaskStatus.REVIEWING)
@@ -1420,14 +1432,15 @@ class Orchestrator:
             review_level = RoutingLevel(spec.routing_level or int(self.routing.for_spec(spec)))
             profile = self.routing.reasoning(review_level)
             review, review_usage = await self.supervisor.review(
-                project_block=self._project_block(project),
+                project_block="",
                 spec=spec,
                 evidence=evidence,
-                project_context=project_context,
+                project_context="",
                 reasoning_effort=profile.effort,
                 max_completion_tokens=profile.max_tokens,
                 task_id=task.id,
                 project_id=project.id,
+                review_context=review_bundle.text,
             )
             await self._record_kimi_usage(
                 review_usage,
@@ -1436,6 +1449,9 @@ class Orchestrator:
                 role="review",
                 prompt_version=self.supervisor.prompt_metadata().get("version"),
                 routing_level=int(review_level),
+                context_chars=review_bundle.metrics.get("total_chars")
+                if review_bundle.metrics
+                else None,
             )
         else:
             review = precheck
@@ -1643,11 +1659,25 @@ class Orchestrator:
             )
             await self.progress.update(task.id, chat_id=self._chat_for_task(task))
             spec = self._spec_for(task)
-            # Reviewer must see the current project snapshot, not the one taken
-            # before the worker changed the worktree.
-            project_context = await self.context_builder.build(
-                project, goal=spec.goal, root=Path(task.worktree_path or project.path)
+            review_bundle = build_review_context(
+                project=project,
+                spec=spec,
+                evidence=evidence,
+                manifest=manifest,
+                worktree=Path(task.worktree_path or ""),
+                redactor=self.redactor,
+                max_diff_chars=self.settings.context.review_diff_chars,
+                max_worker_chars=self.settings.context.review_worker_chars,
+                max_surrounding_chars=self.settings.context.review_surrounding_chars,
             )
+            if review_bundle.escalation_required:
+                await self._block_task(
+                    task.id,
+                    "Reviewer payload incomplete: "
+                    + review_bundle.escalation_reason
+                    + "; полный evidence сохранён, требуется решение владельца.",
+                )
+                return
             precheck = ReviewGate.precheck(evidence, spec, worktree=Path(task.worktree_path or ""))
             if precheck is None:
                 await self._try_transition(task.id, TaskStatus.REVIEWING)
@@ -1655,14 +1685,15 @@ class Orchestrator:
                 review_level = RoutingLevel(spec.routing_level or int(self.routing.for_spec(spec)))
                 review_profile = self.routing.reasoning(review_level)
                 review, review_usage = await self.supervisor.review(
-                    project_block=self._project_block(project),
+                    project_block="",
                     spec=spec,
                     evidence=evidence,
-                    project_context=project_context,
+                    project_context="",
                     reasoning_effort=review_profile.effort,
                     max_completion_tokens=review_profile.max_tokens,
                     task_id=task.id,
                     project_id=project.id,
+                    review_context=review_bundle.text,
                 )
                 await self._record_kimi_usage(
                     review_usage,
@@ -1671,6 +1702,9 @@ class Orchestrator:
                     role="review",
                     prompt_version=self.supervisor.prompt_metadata().get("version"),
                     routing_level=int(review_level),
+                    context_chars=review_bundle.metrics.get("total_chars")
+                    if review_bundle.metrics
+                    else None,
                 )
             else:
                 review = precheck

@@ -175,7 +175,7 @@ The supervisor decision is a proposal, not an authorization.
 The complete existing suite continues to run, including strategy-driven,
 request deduplication, revision isolation, evidence/acceptance, COMPOSITE,
 provider recovery, approvals and security tests. Current result:
-**241 passed, 4 skipped**; coverage is approximately **69% statements / 53% branches**.
+**250 passed, 4 skipped**; coverage is approximately **69% statements / 53% branches**.
 No paid calls were made.
 
 ## 9. Offline benchmark

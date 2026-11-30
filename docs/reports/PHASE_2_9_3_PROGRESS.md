@@ -66,7 +66,7 @@ source id, transactional task/binding rollback, existing task discovery, classif
 lifecycle, cancellation, long-request rejection, redaction, immutable fields, owner authorization,
 v9→v10 migration preserving tasks/memory.
 
-Current full suite: **248 passed, 4 skipped**; coverage **69% statements / 53% branches**.
+Current full suite: **250 passed, 4 skipped**; coverage **69% statements / 53% branches**.
 
 ## Owner amendments / request revisions
 
@@ -189,6 +189,21 @@ C.1 tests: `tests/test_usage_observability.py` (4 cases). Full suite **248 passe
 - No extra LLM call is used for context selection.
 
 C.2 tests: `tests/test_context_engine.py` (3 cases). Full suite **248 passed, 4 skipped**.
+
+## Reviewer optimization (C.3)
+
+- Added `core/review_context.py`: reviewer receives task requirements, acceptance criteria,
+  changed files, bounded diff, check summaries, security/manifest fields and small snippets of
+  surrounding changed code.
+- Full project snapshots, full successful command logs, full worker reports and duplicate
+  TaskSpec/project metadata are no longer sent to the reviewer LLM.
+- Complete evidence remains stored in SQLite/worktree; acceptance/manifest checks still use it.
+- Missing/unsafe/truncated mandatory evidence triggers a safe block for owner review instead of
+  an unsupported approval.
+- Reviewer context is size-limited by `context.review_diff_chars`, `review_worker_chars`,
+  `review_surrounding_chars`.
+
+C.3 tests: `tests/test_review_context.py` (2 cases). Full suite **250 passed, 4 skipped**.
 
 ## Provider recovery test matrix
 

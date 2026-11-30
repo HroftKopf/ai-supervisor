@@ -164,6 +164,9 @@ Whole strategy library is never sent.
 | `max_project_context_chars` | `30000` | Project snapshot cap. |
 | `max_file_read_bytes` | `262144` | Single file read cap. |
 | `max_diff_chars` | `80000` | Diff size cap before truncation. |
+| `review_diff_chars` | `24000` | Reviewer payload diff cap. Larger diffs block acceptance for owner review. |
+| `review_worker_chars` | `2000` | Reviewer worker-report excerpt cap. Full report remains stored. |
+| `review_surrounding_chars` | `8000` | Reviewer surrounding-code excerpt cap. |
 
 These are context/resource limits; they do not weaken sandbox or approvals.
 

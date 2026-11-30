@@ -154,6 +154,9 @@ class ContextSection(BaseModel):
     max_project_context_chars: int = Field(default=30000, ge=4000, le=200000)
     max_file_read_bytes: int = Field(default=262144, ge=4096, le=10_000_000)
     max_diff_chars: int = Field(default=80000, ge=4000, le=1_000_000)
+    review_diff_chars: int = Field(default=24000, ge=4000, le=200000)
+    review_worker_chars: int = Field(default=2000, ge=200, le=20000)
+    review_surrounding_chars: int = Field(default=8000, ge=1000, le=50000)
 
 
 class OrchestrationSection(BaseModel):
