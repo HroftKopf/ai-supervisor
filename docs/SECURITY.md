@@ -16,6 +16,24 @@ socket, systemd, production credentials. Prompt injection не должен пр
 
 Система не заявляет абсолютную защиту и не проходила независимый security audit.
 
+## Карта контроля
+
+| Категория | Кем обеспечивается | Основные механизмы | Что защищает |
+|---|---|---|---|
+| Изоляция выполнения | ОС + Python | `bwrap`, namespaces, read-only mounts, rlimits, timeout | хост, домашние данные, секреты |
+| Контроль доступа | Python | owner/private chat, allowed roots, symlink/path checks | доступ к боту и репозиториям |
+| Авторизация | Python | `ApprovalService`, TTL, single-use, action/revision binding | опасные и внешние действия |
+| Защита credentials | Python + ОС | `.env` mode 600, redaction, worker env allowlist | ключи Kimi/Telegram/GitHub/DSH |
+| Сетевое ограничение | ОС + Python | unshared network, allowlisted egress proxy | произвольный egress и утечки |
+| Целостность репозитория | Python | isolated worktree, revision, evidence manifest | подмену base/HEAD/diff/evidence |
+| Валидация и приёмка | Python | deterministic checks, independent review, acceptance token | ложный успех и непроверенный merge |
+| Безопасная публикация | Python + Git | no force, reviewed SHA, ff-only, remote verification | публикацию чужого/устаревшего SHA |
+| Защита ресурсов | ОС + Python | memory/CPU/file/process limits, provider quota | исчерпание ресурсов и бюджета |
+
+Это runtime-границы. Инструкции в prompt могут направлять поведение модели, но не выдают
+разрешения и не заменяют проверки. Если prompt попросит обойти approval, sandbox или Git-политику,
+Python-слой должен отклонить действие.
+
 ## Runtime-контроли
 
 ### Owner boundary

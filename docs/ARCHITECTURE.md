@@ -12,29 +12,40 @@
 ```mermaid
 flowchart TB
     subgraph Control["Control plane"]
-        TG[Telegram owner]
-        H[Handlers]
-        O[Orchestrator]
-        S[Supervisor LLM]
-        C[Context Engine]
-        AR[Approval / Review / Acceptance]
+        TG[Telegram owner]:::external
+        H[Handlers]:::runtime
+        O[Orchestrator / Python runtime]:::runtime
+        S[Supervisor LLM]:::agent
+        C[Context Engine]:::runtime
+        AR[Approval / Review / Acceptance]:::security
     end
     subgraph Data["Data plane"]
-        T[Task state + SQLite WAL]
-        WM[WorkerManager]
-        DSH[DeepSeek Harness]
-        WT[Isolated git worktree]
-        V[Validation + evidence manifest]
+        T[Task state machine]:::deterministic
+        WM[WorkerManager]:::runtime
+        DSH[DeepSeek Harness executor]:::external
+        WT[Isolated worktree + bwrap]:::security
+        V[Validation + evidence manifest]:::deterministic
     end
+    DB[(SQLite WAL)]:::state
     TG --> H --> O
     O --> C
     O --> S
-    O --> T
+    S -->|decision / review| O
+    O --> T --> DB
     O --> WM --> DSH --> WT --> V
     V --> AR --> O
-    S --> O
-    O --- DB[(SQLite)]
+    AR --> G[Git integration / publication]:::deterministic
+
+    classDef agent fill:#e8f0fe,stroke:#3367d6,color:#173a75;
+    classDef runtime fill:#eef7ee,stroke:#188038,color:#0b4d1e;
+    classDef deterministic fill:#fff4e5,stroke:#b06000,color:#5c3300;
+    classDef security fill:#fce8e6,stroke:#c5221f,color:#6b1412;
+    classDef state fill:#f3e8fd,stroke:#8430ce,color:#42146b;
+    classDef external fill:#f1f3f4,stroke:#5f6368,color:#202124;
 ```
+
+Цветовая схема: синий — LLM-агенты, зелёный — Python-среда, оранжевый — детерминированные
+операции, красный — границы безопасности, фиолетовый — состояние, серый — внешние сервисы.
 
 ## Компоненты
 
@@ -80,14 +91,16 @@ Runtime отвечает за:
 
 ## Instruction-driven request lifecycle
 
+Супервизор принимает решение автономно; Python-среда сохраняет и проверяет каждый переход.
+
 ```mermaid
 sequenceDiagram
     participant U as Owner
-    participant O as Orchestrator
-    participant C as ContextEngine
-    participant S as Supervisor
-    participant W as DSH Worker
-    participant V as Validation/Review
+    participant O as Python runtime
+    participant C as Context Engine
+    participant S as Supervisor LLM
+    participant W as DSH Executor
+    participant V as Validation / Review
     participant A as Acceptance
     U->>O: message
     O->>O: request dedup + provenance
@@ -113,9 +126,9 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    participant O as Orchestrator
-    participant S as Supervisor
-    participant W as Worker
+    participant O as Python runtime
+    participant S as Supervisor LLM
+    participant W as Executor
     O->>S: classify
     S-->>O: chat/task
     alt chat
@@ -134,13 +147,18 @@ Strategy-driven остаётся default и compatibility baseline. Legacy strat
 
 ```mermaid
 flowchart LR
-    P[Project metadata/files] --> CE[ContextEngine]
-    H[Conversation history] --> CE
-    M[Relevant memory] --> CE
-    CE --> B[Role profile + aggregate budget]
-    B --> D[Dedup + bounded blocks]
-    D --> O[Supervisor/Planner request]
-    D --> F[Snapshot fingerprint + metrics]
+    P[Project metadata/files]:::state --> CE[Context Engine]:::runtime
+    H[Conversation history]:::state --> CE
+    M[Relevant memory]:::state --> CE
+    CE --> B[Role profile + aggregate budget]:::runtime
+    B --> D[Dedup + bounded blocks]:::deterministic
+    D --> O[Supervisor / Planner request]:::agent
+    D --> F[Snapshot fingerprint + metrics]:::state
+
+    classDef agent fill:#e8f0fe,stroke:#3367d6,color:#173a75;
+    classDef runtime fill:#eef7ee,stroke:#188038,color:#0b4d1e;
+    classDef deterministic fill:#fff4e5,stroke:#b06000,color:#5c3300;
+    classDef state fill:#f3e8fd,stroke:#8430ce,color:#42146b;
 ```
 
 Профили: `supervisor`, `planner`, `reviewer`, `chat`. Бюджеты ограничивают project,
@@ -152,13 +170,19 @@ SQLite/worktree.
 
 ```mermaid
 flowchart LR
-    D[Validated decision/TaskSpec] --> W[DSH executor]
-    W --> E[Evidence]
-    E --> G[Deterministic ReviewGate]
-    G -->|validation fails| B[No LLM review / block or rework]
-    G -->|passes| R[Independent reviewer]
-    R --> M[Manifest/revision/review binding]
-    M --> AC[Acceptance gate]
+    D[Validated decision / TaskSpec]:::agent --> W[DSH executor]:::external
+    W --> E[Evidence]:::state
+    E --> G[Deterministic ReviewGate]:::deterministic
+    G -->|validation fails| B[Block or rework, no LLM review]:::security
+    G -->|passes| R[Independent reviewer]:::agent
+    R --> M[Manifest / revision / review binding]:::state
+    M --> AC[Acceptance gate]:::security
+
+    classDef agent fill:#e8f0fe,stroke:#3367d6,color:#173a75;
+    classDef deterministic fill:#fff4e5,stroke:#b06000,color:#5c3300;
+    classDef security fill:#fce8e6,stroke:#c5221f,color:#6b1412;
+    classDef state fill:#f3e8fd,stroke:#8430ce,color:#42146b;
+    classDef external fill:#f1f3f4,stroke:#5f6368,color:#202124;
 ```
 
 Review не авторизует merge/push. Acceptance требует approved review, валидный manifest,
@@ -169,12 +193,16 @@ Review не авторизует merge/push. Acceptance требует approved 
 
 ```mermaid
 flowchart LR
-    B[Base branch] --> W[Task worktree/branch]
-    W --> E[Evidence + validated SHA]
-    E --> A[Acceptance token / approval]
-    A --> F[ff-only merge exact reviewed SHA]
-    F --> P[Push through GitAuthManager]
-    P --> V[Verify remote SHA]
+    B[Base branch]:::state --> W[Task worktree / branch]:::security
+    W --> E[Evidence + validated SHA]:::state
+    E --> A[Acceptance token / approval]:::security
+    A --> F[ff-only merge exact reviewed SHA]:::deterministic
+    F --> P[Push via GitAuthManager]:::security
+    P --> V[Verify remote SHA]:::deterministic
+
+    classDef deterministic fill:#fff4e5,stroke:#b06000,color:#5c3300;
+    classDef security fill:#fce8e6,stroke:#c5221f,color:#6b1412;
+    classDef state fill:#f3e8fd,stroke:#8430ce,color:#42146b;
 ```
 
 Правила: без force, без автоматического reset --hard, branch должен всё ещё указывать на

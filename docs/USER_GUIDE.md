@@ -1,5 +1,7 @@
 # User Guide
 
+[English README](../README.md) | [Русский README](../README.ru.md)
+
 Практическое руководство владельца. Технические детали находятся в
 [ARCHITECTURE.md](ARCHITECTURE.md), [ORCHESTRATION.md](ORCHESTRATION.md) и
 [CONFIGURATION.md](CONFIGURATION.md).
@@ -47,14 +49,17 @@
 
 ## Запросы и задачи
 
-| Команда | Назначение | LLM classifier |
+Поведение auto-запросов зависит от режима `[orchestration].mode`.
+
+| Запрос | `strategy-driven` | `instruction-driven` |
 |---|---|---|
-| `/chat <текст>` | обычный ответ без classifier | нет |
-| `/task <текст>` | явная задача через planner | нет |
-| `/auto [текст]` | auto: classifier решает chat/task | да |
-| обычный текст | auto-режим | да |
-| `/amend <id> <полные требования>` | новая revision с approval | нет |
-| `/revisions <id>` | история requirements | нет |
+| обычный текст | отдельная классификация, затем chat или planner | единое решение супервизора; отдельный classifier/planner для обычного auto-flow не требуется |
+| `/auto [текст]` | отдельная классификация, затем обработка | единое решение супервизора |
+| `/task <текст>` | явная задача через planner | явная задача через planner; путь сохранён |
+| `/chat <текст>` | прямой ответ без классификации | прямой ответ без классификации |
+| `/amend`, `/revisions`, `/status`, `/usage` и другие deterministic-команды | без LLM там, где операция реализована детерминированно | то же поведение |
+
+`/auto` без текста выводит подсказку; обычные сообщения обрабатываются в auto-flow.
 
 `/amend` задаёт **полную новую редакцию**, а не patch. Amendment недоступен для running,
 COMPOSITE с существующими stages, completed/integrated и опубликованных задач.

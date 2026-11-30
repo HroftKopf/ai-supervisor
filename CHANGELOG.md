@@ -1,5 +1,12 @@
 # Changelog
 
+## Phase 2.9.3-D.2 — Repository presentation polish
+- Added English primary README and Russian `README.ru.md` with visible language navigation.
+- Clarified auto/chat/task behavior per orchestration mode.
+- Improved architecture diagrams, security control map and token-efficiency presentation.
+- Added documentation map, screenshot capture/redaction guide and navigation links.
+- No application behavior, prompts, schema or security policy changed.
+
 ## Phase 2.9.3 — Documentation and architecture refresh
 - README repositioned as security-first provider-agnostic autonomous engineering environment.
 - Added quick start, user guide, architecture, orchestration, providers, token efficiency,

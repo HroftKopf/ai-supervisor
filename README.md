@@ -1,135 +1,163 @@
 # AI Supervisor
 
-AI Supervisor — security-first, provider-agnostic multi-agent environment для автономной
-разработки через Telegram. Управляющие модели принимают интеллектуальные решения; Python
-runtime отвечает за детерминированное исполнение, контекст, ресурсы, approvals и проверку
-результата.
+**English** | [Русский](README.ru.md)
 
-> **Статус:** Phase 2.9.3. Instruction-driven orchestration реализован как
-> **экспериментальный** режим. По умолчанию используется `strategy-driven`. Offline
-> regression tests пройдены; live A/B-проверка качества и token consumption ещё не выполнялась.
+A security-first, provider-agnostic multi-agent environment for autonomous software engineering,
+controlled from a private Telegram chat.
 
-## Философия
+AI Supervisor gives an AI supervisor the information and tools to understand a request, choose
+an approach, delegate engineering work, and evaluate the result. The Python runtime owns the
+deterministic boundaries: execution isolation, context construction, resource limits,
+authorization, validation, evidence, review and publication safety.
 
-**Интеллект принадлежит агентам. Детерминированное исполнение, управление ресурсами и
-безопасность принадлежат runtime.**
+> **Status:** Phase 2.9.3. `strategy-driven` orchestration remains the default.
+> `instruction-driven` orchestration is **experimental**: offline regression tests pass, but live
+> A/B quality and cost validation is pending. Legacy strategies remain available.
 
-- Supervisor понимает намерение, выбирает подход, декомпозирует задачу и оценивает evidence.
-- Executor исследует репозиторий и выполняет инженерную работу.
-- Python runtime создаёт контекст, управляет состоянием, permissions, approvals и
-  validation, считает usage и обеспечивает безопасную интеграцию.
-- Prompt не является границей безопасности: sandbox, approvals и Git-политика проверяются кодом.
+## Philosophy
 
-AI Supervisor не является «обёрткой над Telegram» и не пытается воспроизвести reasoning
-модели набором жёстких стратегий. Legacy strategy-driven режим сохранён для совместимости и
-сравнения.
+> **Intelligence belongs to the agents. Deterministic execution, resource management, and
+> security belong to the runtime.**
 
-## Возможности
+The supervisor is not a fixed strategy executor. It interprets intent autonomously and decides
+whether to answer, ask for clarification, delegate work, request bounded context, or stop.
+Prompts guide that judgment; they are not a security boundary. Python and the operating system
+enforce the rules that protect the host, repository, credentials and owner.
 
-- Telegram long polling, owner-only private chat, дедупликация update.
-- Natural-language chat и delegate-to-executor workflow.
-- DeepSeek Harness в отдельном bwrap sandbox с изолированным worktree и DSH_HOME.
-- Provider-agnostic supervisory roles: Kimi, OpenAI Responses API, OpenAI-compatible endpoint.
-- Deterministic task state machine, worktree lifecycle, Git commits, ff-only integration.
-- COMPOSITE stage DAG: config import, commit, validation, GitHub, publish, Kimi analysis,
-  DeepSeek change.
-- Independent reviewer, deterministic validation, evidence manifest и acceptance gate.
-- Owner amendments с revision history; approvals для внешних/опасных операций.
-- Request deduplication на уровне SQLite, immutable original request.
-- Команды `/chat`, `/task`, `/auto`, `/accept`, `/amend`, `/revisions`, `/request retry` и
-  диагностика `/usage`, `/provider`, `/doctor`.
-- Context Engine с role-aware бюджетами и compact reviewer payload.
-- Usage accounting с provider/model/role/stage/mode attribution; unknown pricing явно
-  обозначается как unavailable.
-- Offline benchmark и evaluation без обязательных платных запросов.
+## What it does
 
-## Архитектура
+- Owner-only Telegram interface with long polling and request deduplication.
+- Natural-language conversation and delegated engineering tasks.
+- Isolated Git worktree and `bwrap` sandbox for each task.
+- DeepSeek Harness executor with a task-local `DSH_HOME`.
+- Provider-independent control roles: Kimi, OpenAI Responses API, OpenAI-compatible endpoints.
+- Deterministic task state, rework limits, pause/resume/recovery and immutable request revisions.
+- COMPOSITE stage graph: config import, commit, validation, GitHub, publication, analysis and
+  delegated code changes.
+- Independent reviewer, deterministic validation, evidence manifest, approval gates and
+  acceptance tokens.
+- Context Engine with role-aware budgets; compact reviewer evidence separated from stored proof.
+- Usage attribution by provider, model, role, stage and orchestration mode, including explicit
+  unavailable/unknown states.
+- Offline benchmarks and evaluation that require no paid API call.
+
+## Architecture
 
 ```mermaid
 flowchart LR
-    U[Owner in Telegram] --> T[Telegram handlers]
-    T --> R[Python runtime / Orchestrator]
+    U[Owner in Telegram]:::external --> H[Telegram handlers]:::runtime
+    H --> O[Orchestrator and Python runtime]:::runtime
+    O --> S[Supervisor LLM]:::agent
+    S -->|decision / chat / TaskSpec| O
+    O --> C[Context Engine]:::runtime
+    O --> DB[(SQLite WAL)]:::state
+    O --> W[DeepSeek Harness executor]:::external
+    W --> B[bubblewrap + isolated worktree]:::security
+    B --> V[Validation and evidence]:::deterministic
+    V --> R[Independent reviewer]:::agent
+    V --> A[Acceptance and approvals]:::security
+    A --> G[Git integration and publication]:::deterministic
 
-    R --> S[Supervisor LLM]
-    S -->|chat / clarification / TaskSpec| R
-    R --> Q[Task queue and state]
-    Q --> E[DeepSeek Harness executor]
-    E --> W[Isolated worktree + bwrap]
-    W --> V[Deterministic validation + evidence]
-    V --> S
-    V --> A[Acceptance gate + approvals]
-    A --> G[Git integration / publication]
-
-    R --- DB[(SQLite WAL)]
-    R --- C[Context Engine]
-    R --- U2[Usage accounting]
-    R --- SEC[Security controls]
+    classDef agent fill:#e8f0fe,stroke:#3367d6,color:#173a75;
+    classDef runtime fill:#eef7ee,stroke:#188038,color:#0b4d1e;
+    classDef deterministic fill:#fff4e5,stroke:#b06000,color:#5c3300;
+    classDef security fill:#fce8e6,stroke:#c5221f,color:#6b1412;
+    classDef state fill:#f3e8fd,stroke:#8430ce,color:#42146b;
+    classDef external fill:#f1f3f4,stroke:#5f6368,color:#202124;
 ```
 
-Подробнее: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-
-### Ответственности
-
-| Компонент | Отвечает за | Не отвечает за |
+| Component | Responsibility | Not responsible for |
 |---|---|---|
-| Supervisor LLM | intent, approach, decomposition, delegation, review | исполнение команд, approvals, sandbox |
-| DeepSeek Harness | исследование репозитория, код, tools, debugging | merge/push, owner approvals, security policy |
-| Python runtime | state, context, permissions, validation, usage, Git safety | интеллектуальный выбор решения |
-| Context Engine | role-aware budgets, dedup, snapshot fingerprint | reasoning модели |
-| Security layer | bwrap, allowed roots, approvals, redaction, Git policy | доверие prompt-инструкциям |
+| Supervisor LLM | intent, approach, decomposition, delegation, evidence review | shell access, approvals, sandbox policy |
+| DeepSeek Harness | repository inspection, implementation, debugging, tools | merge/push, owner approval, security policy |
+| Python runtime | state, context, permissions, validation, usage, Git safety | choosing the intellectual approach |
+| Context Engine | role profiles, aggregate budgets, deduplication, fingerprints | reasoning or proof |
+| Security layer | isolation, authorization, redaction, manifests, publication guards | trusting prompt instructions |
 
-## Режимы orchestration
+More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Orchestration modes
 
 ```toml
 [orchestration]
 mode = "strategy-driven" # default
-# mode = "instruction-driven"
+# mode = "instruction-driven" # experimental
 ```
 
-| Режим | Поведение | Статус |
+| Mode | Behavior | Status |
 |---|---|---|
-| `strategy-driven` | отдельные classifier и planner, существующие strategies | default, compatibility baseline |
-| `instruction-driven` | один validated `submit_decision` для intent + approach + TaskSpec | experimental, offline regression passed |
+| `strategy-driven` | separate classification and planning, existing strategies | default, compatibility baseline |
+| `instruction-driven` | one validated `submit_decision` for intent, approach and TaskSpec | experimental, offline regression passed |
 
-Instruction-driven не является default. Он не отменяет legacy strategies и не заменяет
-independent review или acceptance. Подробности, provider compatibility и ограничения:
-[docs/ORCHESTRATION.md](docs/ORCHESTRATION.md).
+Instruction-driven mode does not replace independent review, validation or acceptance. It does
+not make legacy strategies obsolete by assertion. See [docs/ORCHESTRATION.md](docs/ORCHESTRATION.md).
 
-## Безопасность
+### Request lifecycle
 
-Защита обеспечивается runtime-механизмами, а не только инструкциями в prompt:
+```mermaid
+sequenceDiagram
+    participant U as Owner
+    participant O as Python runtime
+    participant S as Supervisor LLM
+    participant W as Executor
+    participant V as Validation/review
+    U->>O: request
+    O->>O: capture, deduplicate, persist
+    O->>S: bounded context + decision request
+    alt answer or clarification
+        S-->>O: response
+        O-->>U: reply
+    else delegated task
+        S-->>O: validated TaskSpec
+        O->>W: execute in isolated worktree
+        W-->>O: result and evidence
+        O->>V: deterministic checks + independent review
+        V-->>O: review and acceptance state
+        O-->>U: report; merge/publish require approval
+    end
+```
 
-- bubblewrap: read-only `/usr`, минимальный `/etc`, отдельные PID/IPC/UTS/network namespaces;
-- строгие `allowed_project_roots`, запрет `/`, `$HOME` и выхода за root;
-- owner-only numeric Telegram ID и private chat;
-- `ApprovalService`: TTL, single-use, action/revision binding;
-- redaction секретов в логах, отчётах, diff, Telegram и памяти;
-- GitAuthManager: токен только через временный askpass, host allowlist, без force;
-- egress allowlist через Unix-socket proxy;
-- immutable request revision и evidence manifests;
-- deterministic validation, independent reviewer, acceptance tokens;
-- ff-only merge конкретного проверенного SHA;
-- COMPOSITE publication guards и remote SHA verification.
+## Security
 
-Известные ограничения и threat model: [docs/SECURITY.md](docs/SECURITY.md).
-Система не заявляет абсолютную защиту и не проходила независимый security audit.
+Security is enforced by runtime and OS controls, not by asking the model to behave.
 
-## Контекст и token efficiency
+| Category | Enforced by | Representative controls |
+|---|---|---|
+| Execution isolation | OS + Python | `bwrap`, namespaces, read-only system mounts, rlimits, timeouts |
+| Access control | Python | owner/private chat checks, strict allowed project roots |
+| Authorization | Python | `ApprovalService`, TTL, single-use, action/revision binding |
+| Credential protection | Python + OS | `.env` permissions, redaction, isolated worker environment |
+| Network restrictions | OS + Python | unshared worker network, allowlisted egress proxy |
+| Repository integrity | Python | isolated worktrees, immutable revisions, evidence manifests |
+| Validation and acceptance | Python | deterministic checks, independent review, acceptance tokens |
+| Safe publication | Python + Git | no force, reviewed SHA, ff-only merge, remote SHA verification |
+| Resource protection | OS + Python | memory/CPU/file/process limits, provider quotas |
 
-- Context Engine: role profiles, aggregate budgets, deduplication, snapshot fingerprint.
-- Reviewer получает compact evidence payload; полный evidence хранится в SQLite/worktree.
-- Instruction-driven режим убирает отдельный classifier для auto-flow.
-- Usage storage различает provider-reported, derived и unavailable значения.
-- Unknown pricing не считается бесплатным вызовом.
+The threat model and the limits of these controls are documented in [docs/SECURITY.md](docs/SECURITY.md).
+AI Supervisor does not claim absolute security or independent security certification.
 
-Offline benchmark (не live API): task-shaped workflow 3 → 2 supervisor requests, simple chat
-2 → 1. Serialized payload в synthetic fixtures уменьшается, но model quality и live token
-savings не подтверждены. Методика и ограничения:
-[docs/TOKEN_EFFICIENCY.md](docs/TOKEN_EFFICIENCY.md).
+## Context and token efficiency
 
-## Быстрый старт
+C.1–C.4 add usage observability, a role-aware Context Engine, compact reviewer payloads and an
+experimental unified decision path.
 
-Требования: Linux, Python 3.12+, Git, bubblewrap, SQLite с FTS5.
+| Scenario | Baseline | Optimized |
+|---|---:|---:|
+| Simple chat supervisor requests | 2 | 1 |
+| Standard task supervisor requests | 3 | 2 |
+| Standard task serialized payload | 50,056 | 29,039 |
+| Long-memory serialized payload | 150,056 | 33,039 |
+| Large-diff serialized payload | 122,056 | 44,039 |
+
+These are **offline synthetic measurements**. Payload size is in characters and is not measured
+token consumption. Character reduction is not equivalent to token or financial savings. Live
+provider savings and equivalent model intelligence have not been established.
+
+Method and limitations: [docs/TOKEN_EFFICIENCY.md](docs/TOKEN_EFFICIENCY.md).
+
+## Quick start
+
+Requirements: Linux, Python 3.12+, Git, bubblewrap, SQLite with FTS5, and a Telegram owner ID.
 
 ```bash
 sudo pacman -S --needed python git bubblewrap sqlite
@@ -141,25 +169,20 @@ python -m pip install --upgrade pip
 python -m pip install -e '.[dev]'
 
 cp config.example.toml config.toml
-$EDITOR config.toml
 cp .env.example .env
 chmod 600 .env
-$EDITOR .env
+# edit config.toml and .env with synthetic placeholders first
 
 ai-supervisor doctor
 ai-supervisor run
 ```
 
-Подробная установка: [docs/QUICK_START.md](docs/QUICK_START.md) и
-[docs/INSTALL.md](docs/INSTALL.md).
+Never commit credentials. Start with `doctor`, then write `/start` to the bot from the owner's
+private chat.
 
-## Конфигурация
+Detailed installation: [docs/QUICK_START.md](docs/QUICK_START.md) and [docs/INSTALL.md](docs/INSTALL.md).
 
-- `config.toml` — non-secret settings.
-- `.env` — credentials и personal IDs; mode `600`, не в Git.
-- `AI_SUPERVISOR_CONFIG` — альтернативный config path.
-
-Основные секции:
+## Configuration overview
 
 ```toml
 [orchestration]
@@ -182,36 +205,40 @@ backend = "bwrap"
 memory_mb = 4096
 ```
 
-Полный справочник: [docs/CONFIGURATION.md](docs/CONFIGURATION.md). Не включайте реальные
-credentials в примеры и отчёты.
+- `config.toml` contains non-secret settings.
+- `.env` contains credentials and personal IDs, with mode `600`.
+- `AI_SUPERVISOR_CONFIG` can select another config path.
+- Do not place credentials in configuration examples, reports, issues or logs.
 
-## Примеры
+Full reference: [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
-Обычный вопрос:
+## Example workflows
 
-```text
-Объясни, чем отличаются эти два подхода?
-```
-
-Явный чат без classifier:
+Ask a question:
 
 ```text
-/chat Объясни текущую архитектуру проекта
+Explain the trade-offs between these two approaches.
 ```
 
-Задача через planner:
+Start a conversation without classification:
 
 ```text
-/task Добавь в README раздел про установку и проверь тесты
+/chat Explain the current project architecture.
 ```
 
-Auto-режим:
+Delegate a task through the planner:
 
 ```text
-/auto Проверь, почему падает тест, и исправь причину
+/task Add an installation section to the README and run the tests.
 ```
 
-Проверка результата:
+Use automatic routing:
+
+```text
+/auto Find out why the test fails and fix the cause.
+```
+
+Inspect and accept a result:
 
 ```text
 /diff 1
@@ -220,79 +247,79 @@ Auto-режим:
 /accept 1
 ```
 
-Полный command reference: [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
+See [docs/USER_GUIDE.md](docs/USER_GUIDE.md) for the complete, verified command reference.
 
-## Провайдеры
+## Providers
 
-- **Kimi** — текущий supervisor по умолчанию; Chat Completions, tools, reasoning.
-- **OpenAI** — Responses API adapter; strict structured output, reasoning effort.
-- **OpenAI-compatible** — Chat Completions endpoint; capabilities зависят от сервера.
-- **DeepSeek Harness** — executor, не control-provider.
+- **Kimi** — current default supervisor; Chat Completions, tools, reasoning and prompt cache.
+- **OpenAI** — Responses API adapter with strict structured output and reasoning support.
+- **OpenAI-compatible** — Chat Completions endpoint; capabilities depend on the server.
+- **DeepSeek Harness** — execution backend, not a control provider.
 
-No automatic fallback между платными API. Provider capability matrix, cache/tool assumptions
-и live-validation gaps: [docs/PROVIDERS.md](docs/PROVIDERS.md).
+There is no automatic fallback between paid providers. Provider capabilities and live-validation
+gaps: [docs/PROVIDERS.md](docs/PROVIDERS.md).
 
-## Документация
+## Screenshots
 
-- [QUICK_START.md](docs/QUICK_START.md) — установка и первый запуск.
-- [USER_GUIDE.md](docs/USER_GUIDE.md) — проекты, задачи, команды, Git, usage.
-- [ARCHITECTURE.md](docs/ARCHITECTURE.md) — компоненты и lifecycle.
-- [ORCHESTRATION.md](docs/ORCHESTRATION.md) — стратегии, instruction-driven, decision protocol.
-- [PROVIDERS.md](docs/PROVIDERS.md) — provider abstraction и ограничения.
-- [CONFIGURATION.md](docs/CONFIGURATION.md) — все настройки.
-- [SECURITY.md](docs/SECURITY.md) — threat model и контроли.
-- [TOKEN_EFFICIENCY.md](docs/TOKEN_EFFICIENCY.md) — C.1–C.4 и offline benchmark.
-- [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — диагностика.
-- [DEVELOPMENT.md](docs/DEVELOPMENT.md) — тесты, структура, правила изменений.
-- [ROADMAP.md](docs/ROADMAP.md) — статус и следующие шаги.
-- [docs/audits](docs/audits/) — исторические аудиты и compatibility reports.
-- [docs/HISTORICAL.md](docs/HISTORICAL.md) — индекс старых phase reports.
+No authentic Telegram screenshots are currently included. The repository contains a capture and
+redaction guide at [docs/assets/screenshots/README.md](docs/assets/screenshots/README.md).
+Screenshots must be captured from a real configured bot and must never expose tokens, owner IDs,
+usernames, private paths, prompts or repository data.
 
-## Разработка и проверки
+## Documentation
 
-```bash
-ruff check .
-pytest -q
-python benchmarks/instruction_driven_offline.py
-python benchmarks/run_offline.py
-python scripts/audit_secrets.py
-ai-supervisor config-audit
-```
+- [docs/README.md](docs/README.md) — documentation map.
+- [docs/QUICK_START.md](docs/QUICK_START.md) — installation and first launch.
+- [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — projects, tasks, commands, Git and usage.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — components, modes and diagrams.
+- [docs/ORCHESTRATION.md](docs/ORCHESTRATION.md) — decision protocol and mode differences.
+- [docs/PROVIDERS.md](docs/PROVIDERS.md) — provider abstraction and limitations.
+- [docs/CONFIGURATION.md](docs/CONFIGURATION.md) — settings reference.
+- [docs/SECURITY.md](docs/SECURITY.md) — threat model and controls.
+- [docs/TOKEN_EFFICIENCY.md](docs/TOKEN_EFFICIENCY.md) — C.1–C.4 measurements.
+- [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — diagnostic playbook.
+- [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — development and testing.
+- [docs/ROADMAP.md](docs/ROADMAP.md) — status and next steps.
+- [docs/HISTORICAL.md](docs/HISTORICAL.md) — historical reports and audits.
 
-Текущая локальная проверка: **251 passed, 4 skipped**. Coverage и ограничения:
-[docs/TESTING.md](docs/TESTING.md). Интеграционный DSH/bwrap тест:
+The detailed technical documentation is currently maintained in Russian; both README versions
+describe the same implementation and status.
 
-```bash
-AI_SUPERVISOR_RUN_INTEGRATION=1 pytest -q tests/test_worker_integration.py
-```
+## Development status
 
-## Статус и ограничения
+**Implemented and tested offline**
 
-Реализовано и покрыто offline tests:
+- deterministic task lifecycle, worktrees, validation, evidence, approvals and acceptance;
+- durable requests, revisions/amendments, deduplication and recovery;
+- C.1 usage observability, C.2 Context Engine and C.3 reviewer optimization;
+- C.4 unified decision path as an experimental mode;
+- provider-scoped quota and owner-approved recovery.
 
-- request deduplication, immutable source request, revisions/amendments;
-- provider-scoped quota и owner-approved recovery;
-- evidence manifest, acceptance gate, immutable SHA merge;
-- C.1 usage observability, C.2 Context Engine, C.3 reviewer optimization;
-- C.4 experimental instruction-driven orchestration.
+**Experimental**
 
-Не завершено или не подтверждено live:
+- `instruction-driven` orchestration. It passes offline regression tests but is not the default
+  and has not completed live provider compatibility or A/B quality validation.
 
-- instruction-driven live A/B и provider compatibility (Kimi thinking/tool schema,
-  OpenAI strict `anyOf`);
-- полная Budget Engine reservation model;
-- live Telegram Bot API и платный DeepSeek endpoint;
-- независимый security audit;
-- legacy strategy removal (не гарантирована).
+**Pending**
+
+- live Kimi/OpenAI compatibility and cost validation;
+- live A/B benchmark with an explicit budget;
+- full Budget Engine reservation/reconciliation;
+- independent security audit;
+- possible legacy strategy removal, which is not assumed.
 
 ## Roadmap
 
-Ближайшие направления:
+1. Complete live instruction-driven validation and the provider compatibility matrix.
+2. Tune prompts/cache/context using measured provider data.
+3. Design Budget Engine reservations and unknown-usage reconciliation.
+4. Publish a measured A/B quality and cost report.
+5. Simplify the orchestrator only after evidence supports it.
 
-1. C.4 live validation и provider matrix.
-2. Prompt/cache/context monitoring по реальным usage данным.
-3. Budget Engine reservations и unknown-usage reconciliation.
-4. Live A/B с явным cost cap.
-5. Возможное упрощение orchestrator только после measurements.
+See [docs/ROADMAP.md](docs/ROADMAP.md). Historical reports are preserved; they may describe older
+behavior and are explicitly labeled historical.
 
-Подробно: [docs/ROADMAP.md](docs/ROADMAP.md).
+## Contributing
+
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Security-sensitive changes must preserve the
+runtime boundaries described in [docs/SECURITY.md](docs/SECURITY.md).

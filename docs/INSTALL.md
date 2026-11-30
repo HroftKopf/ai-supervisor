@@ -1,5 +1,7 @@
 # Установка на Arch Linux
 
+[English README](../README.md) | [Русский README](../README.ru.md)
+
 Проверено на Arch Linux x86_64, Python 3.14.10, bubblewrap 0.13.1, Git 2.56.1.
 Требуется Python 3.12+.
 
@@ -100,7 +102,7 @@ Instruction-driven экспериментальный: offline regression tests 
 Бот использует long polling. Порты, домен, HTTPS-сертификат и публичный IP не нужны.
 Работает только private chat владельца.
 
-## 4.1. Обновление с Phase 1
+## 4.1. Обновление существующей установки
 
 При первом запуске новой версии `Database` сделает backup
 `var/backups/pre-migration-v14-*.db` и обновит схему v1/v2/v3/v4/v5/v6/v7/v8/v9/v10/v11/v12/v13→v14. Старые задачи сохраняются.
