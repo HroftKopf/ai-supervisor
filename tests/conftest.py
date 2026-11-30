@@ -29,6 +29,8 @@ from ai_supervisor.models import (
     ReviewResult,
     ReviewVerdict,
     RootCause,
+    SupervisorAction,
+    SupervisorDecision,
     TaskRecord,
     TaskSpec,
     TokenUsage,
@@ -66,6 +68,11 @@ class FakeSupervisor:
         self.plan_calls: list[dict[str, object]] = []
         self.chat_calls = 0
         self.review_calls = 0
+        self.decide_calls = 0
+        self.decision = SupervisorDecision(
+            action=SupervisorAction.CHAT,
+            response="Ответ supervisor.",
+        )
         self.chat_response = "Привет! Это ответ Kimi."
         self.plan_spec = TaskSpec(
             title="Append line",
@@ -85,6 +92,10 @@ class FakeSupervisor:
             ),
             _fake_usage(5, 2),
         )
+
+    async def decide(self, **_: object) -> tuple[SupervisorDecision, TokenUsage]:
+        self.decide_calls += 1
+        return self.decision, _fake_usage(8, 4)
 
     async def plan(self, **kwargs: object) -> tuple[TaskSpec, TokenUsage]:
         self.plan_calls.append(dict(kwargs))

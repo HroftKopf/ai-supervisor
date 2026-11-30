@@ -85,6 +85,7 @@ class LLMSection(BaseModel):
     @classmethod
     def _roles(cls, value: dict[str, str]) -> dict[str, str]:
         allowed_roles = {
+            "supervisor",
             "chat",
             "classifier",
             "planner",
@@ -153,6 +154,11 @@ class ContextSection(BaseModel):
     max_project_context_chars: int = Field(default=30000, ge=4000, le=200000)
     max_file_read_bytes: int = Field(default=262144, ge=4096, le=10_000_000)
     max_diff_chars: int = Field(default=80000, ge=4000, le=1_000_000)
+
+
+class OrchestrationSection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["strategy-driven", "instruction-driven"] = "strategy-driven"
 
 
 class StrategiesSection(BaseModel):
@@ -368,6 +374,7 @@ class Settings(BaseModel):
     security: SecuritySection
     context: ContextSection
     strategies: StrategiesSection
+    orchestration: OrchestrationSection
     backups: BackupsSection
     github: GitHubSection
     egress: EgressSection
@@ -638,6 +645,7 @@ _NEW_TOP_LEVEL = {
     "task_limits",
     "scheduler",
     "strategies",
+    "orchestration",
     "context",
     "network",
     "pricing",
@@ -767,6 +775,7 @@ def normalize_config(raw: dict[str, Any]) -> dict[str, Any]:
         {
             "default",
             "default_provider",
+            "supervisor",
             "chat",
             "classifier",
             "planner",
@@ -781,6 +790,7 @@ def normalize_config(raw: dict[str, Any]) -> dict[str, Any]:
         raise ConfigError("llm.roles must be a table")
     merged_roles = dict(old_roles)
     for role in (
+        "supervisor",
         "chat",
         "classifier",
         "planner",
@@ -839,6 +849,8 @@ def normalize_config(raw: dict[str, Any]) -> dict[str, Any]:
         sandbox["network"] = network["worker_network"]
 
     _check_keys("strategies", _as_section(raw, "strategies"), set(StrategiesSection.model_fields))
+    orchestration = _as_section(raw, "orchestration")
+    _check_keys("orchestration", orchestration, set(OrchestrationSection.model_fields))
     _check_keys("backups", _as_section(raw, "backups"), set(BackupsSection.model_fields))
     return {
         "app": app,
@@ -849,6 +861,7 @@ def normalize_config(raw: dict[str, Any]) -> dict[str, Any]:
         "security": security,
         "context": context,
         "strategies": _as_section(raw, "strategies"),
+        "orchestration": orchestration,
         "backups": _as_section(raw, "backups"),
         "github": _as_section(raw, "github"),
         "egress": egress,
@@ -942,6 +955,7 @@ def load_settings(
             security=SecuritySection.model_validate(raw.get("security", {})),
             context=ContextSection.model_validate(raw.get("context", {})),
             strategies=StrategiesSection.model_validate(raw.get("strategies", {})),
+            orchestration=OrchestrationSection.model_validate(raw.get("orchestration", {})),
             backups=BackupsSection.model_validate(raw.get("backups", {})),
             github=GitHubSection.model_validate(raw.get("github", {})),
             egress=EgressSection.model_validate(raw.get("egress", {})),

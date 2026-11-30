@@ -462,6 +462,45 @@ class TaskSpec(BaseModel):
             visit(stage_id)
 
 
+class SupervisorAction(StrEnum):
+    CHAT = "chat"
+    TASK = "task"
+    CLARIFICATION = "clarification"
+    BLOCKED = "blocked"
+    DETERMINISTIC = "deterministic"
+    CONTEXT_REQUEST = "context_request"
+
+
+class SupervisorDecision(BaseModel):
+    """One validated supervisor decision for instruction-driven orchestration."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: SupervisorAction
+    response: str = Field(default="", max_length=8000)
+    clarification: str = Field(default="", max_length=2000)
+    context_query: str = Field(default="", max_length=1000)
+    reason: str = Field(default="", max_length=2000)
+    task_spec: TaskSpec | None = None
+    operation: Literal["", "status", "tasks", "usage"] = ""
+    operation_args: dict[str, str] = Field(default_factory=dict)
+    confidence: float = Field(default=1.0, ge=0, le=1)
+
+    @model_validator(mode="after")
+    def _required_payload(self) -> SupervisorDecision:
+        if self.action is SupervisorAction.TASK and self.task_spec is None:
+            raise ValueError("task action requires task_spec")
+        if self.action is SupervisorAction.CHAT and not self.response.strip():
+            raise ValueError("chat action requires a non-empty response")
+        if self.action is SupervisorAction.CLARIFICATION and not self.clarification.strip():
+            raise ValueError("clarification action requires a question")
+        if self.action is SupervisorAction.DETERMINISTIC and not self.operation:
+            raise ValueError("deterministic action requires a registered operation")
+        if self.action is SupervisorAction.CONTEXT_REQUEST and not self.context_query.strip():
+            raise ValueError("context_request action requires context_query")
+        return self
+
+
 class IssueSeverity(StrEnum):
     INFO = "info"
     MINOR = "minor"

@@ -138,6 +138,16 @@ CPU, memory and provider limits.
 | `summarize_after_messages` | `40` | Trigger rolling summary. |
 | `summary_max_chars` | `6000` | Summary length cap. |
 
+### `[orchestration]`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `mode` | `strategy-driven` | `strategy-driven` keeps classifier + planner. `instruction-driven` uses one validated supervisor decision for intent, delegation and TaskSpec. |
+
+`instruction-driven` is experimental. All deterministic security, approval,
+validation, review, evidence and acceptance mechanisms remain Python-enforced.
+See [INSTRUCTION_DRIVEN_ORCHESTRATION.md](audits/INSTRUCTION_DRIVEN_ORCHESTRATION.md).
+
 ### `[strategies]`
 
 | Key | Default | Meaning |

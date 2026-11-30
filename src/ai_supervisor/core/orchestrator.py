@@ -82,6 +82,8 @@ from ai_supervisor.models import (
     StageOperation,
     StageRecord,
     StageStatus,
+    SupervisorAction,
+    SupervisorDecision,
     TaskRecord,
     TaskSpec,
     TaskStatus,
@@ -481,10 +483,23 @@ class Orchestrator:
                 "attachments": [attachment.filename for attachment in message.attachments],
             },
         )
-        project_block = self._project_block(project)
         summary, context_messages = await self.conversations.build_context(conversation.id)
         history_messages = [item for item in context_messages if item.id != user_message.id]
         conversation_block = self._conversation_block(history_messages)
+        if self.settings.orchestration.mode == "instruction-driven":
+            await self._handle_instruction_decision(
+                project=project,
+                conversation=conversation,
+                chat_id=message.chat_id,
+                request_id=request_id,
+                text=text,
+                images=images,
+                summary=summary,
+                context_messages=context_messages,
+                conversation_block=conversation_block,
+            )
+            return
+        project_block = self._project_block(project)
         intent_result = None
         try:
             await self.usage.ensure_kimi_budget(0)
@@ -564,6 +579,212 @@ class Orchestrator:
         except Exception:
             await self.requests.mark_status(request_id, "failed")
             raise
+
+    async def _handle_instruction_decision(
+        self,
+        *,
+        project: ProjectRecord,
+        conversation: Any,
+        chat_id: int,
+        request_id: str,
+        text: str,
+        images: list[tuple[bytes, str]],
+        summary: str | None,
+        context_messages: list[Any],
+        conversation_block: str,
+    ) -> None:
+        # Images are not safely represented in the text-only decision schema. Use
+        # the existing chat path for an image-bearing conversational message.
+        if images:
+            await self.requests.mark_status(request_id, "chat")
+            await self._chat(
+                project=project,
+                conversation=conversation,
+                summary=summary,
+                context_messages=context_messages,
+                images=images,
+                chat_id=chat_id,
+                request_id=request_id,
+            )
+            return
+        try:
+            await self.usage.ensure_kimi_budget(0)
+            memory_block = await self.conversations.memory_context(
+                project_id=project.id,
+                conversation_id=conversation.id,
+                query=text,
+            )
+            # The decision needs relevant metadata and file names, not a full
+            # second copy of project file contents. The executor reads files itself.
+            project_context = await self.context_builder.build(
+                project, include_files=False, goal=text
+            )
+            profile = self.routing.reasoning(self.routing.for_request(text))
+            additional_context = ""
+            context_requests = 0
+            while True:
+                decision, decision_usage = await self.supervisor.decide(
+                    project_context=project_context,
+                    conversation_block=conversation_block + additional_context,
+                    memory_block=memory_block,
+                    latest_user_message=self.redactor.redact(text),
+                    capabilities_block=capability_block(),
+                    conversation_id=conversation.id,
+                    reasoning_effort=profile.effort,
+                    max_completion_tokens=profile.max_tokens,
+                    project_id=project.id,
+                )
+                await self._record_kimi_usage(
+                    decision_usage,
+                    task_id=None,
+                    project_id=project.id,
+                    role="supervisor",
+                    context_chars=len(project_context)
+                    + len(conversation_block)
+                    + len(additional_context)
+                    + len(memory_block)
+                    + len(text),
+                    orchestration_mode="instruction-driven",
+                )
+                if decision.action is not SupervisorAction.CONTEXT_REQUEST:
+                    break
+                context_requests += 1
+                if context_requests > 1:
+                    await self.requests.mark_status(request_id, "failed")
+                    await self.notifier.send_text(
+                        chat_id, "Supervisor превысил лимит дополнительных context requests."
+                    )
+                    return
+                additional_context = await self._additional_supervisor_context(
+                    conversation_id=conversation.id,
+                    project_id=project.id,
+                    query=decision.context_query,
+                )
+        except (KimiQuotaError, ProviderQuotaError) as exc:
+            if self.providers is not None:
+                self.providers.mark_quota_exhausted("supervisor")
+            await self.requests.mark_status(request_id, "retryable")
+            await self._notify_quota(chat_id, exc)
+            return
+        except asyncio.CancelledError:
+            await self.requests.mark_status(request_id, "cancelled")
+            raise
+        except (SupervisorError, KimiError, ProviderError, LimitExceeded, ContextError) as exc:
+            await self.requests.mark_status(request_id, "retryable")
+            await self.notifier.send_text(chat_id, self._friendly_error(exc))
+            return
+        except Exception:
+            await self.requests.mark_status(request_id, "failed")
+            raise
+
+        if decision.action is SupervisorAction.TASK:
+            spec = decision.task_spec
+            if spec is None:
+                await self.requests.mark_status(request_id, "failed")
+                await self.notifier.send_text(chat_id, "Supervisor вернул task без TaskSpec.")
+                return
+            try:
+                task = await self._begin_task(
+                    project=project,
+                    conversation_id=conversation.id,
+                    chat_id=chat_id,
+                    title_hint=spec.title,
+                    request_text=text,
+                    request_id=request_id,
+                    spec=spec,
+                )
+            except Exception:
+                await self.requests.mark_status(request_id, "failed")
+                raise
+            if task is None:
+                await self.requests.mark_status(request_id, "rejected")
+            return
+
+        if decision.action is SupervisorAction.DETERMINISTIC:
+            try:
+                result = await self._execute_deterministic_decision(decision, chat_id)
+            except Exception:
+                await self.requests.mark_status(request_id, "failed")
+                raise
+            await self.requests.mark_status(request_id, "deterministic")
+            if decision.operation == "usage":
+                await self.notifier.send_text(chat_id, result, parse_mode="HTML")
+            else:
+                await self._send_markdown(chat_id, result)
+            return
+
+        if decision.action is SupervisorAction.CLARIFICATION:
+            question = self.redactor.redact(decision.clarification.strip())[:1500]
+            await self.conversations.add_message(
+                conversation.id,
+                "assistant",
+                question,
+                meta={"kind": "clarification", "orchestration": "instruction-driven"},
+            )
+            await self.requests.mark_status(request_id, "clarification")
+            await self.notifier.send_text(chat_id, question)
+            return
+
+        if decision.action is SupervisorAction.BLOCKED:
+            reason = self.redactor.redact(decision.reason or "Supervisor заблокировал запрос.")[
+                :1500
+            ]
+            await self.requests.mark_status(request_id, "rejected")
+            await self.notifier.send_text(chat_id, reason)
+            return
+
+        content = self.redactor.redact(decision.response.strip())
+        if not content:
+            await self.requests.mark_status(request_id, "failed")
+            await self.notifier.send_text(chat_id, "Supervisor не вернул текстовый ответ.")
+            return
+        await self.conversations.add_message(
+            conversation.id,
+            "assistant",
+            content,
+            meta={"kind": "supervisor_response", "orchestration": "instruction-driven"},
+        )
+        await self.requests.mark_status(request_id, "chat")
+        await self._send_markdown(chat_id, content)
+        warning = await self.usage.warning()
+        if warning:
+            await self.notifier.send_text(chat_id, "⚠️ " + warning)
+        self._schedule_summary(conversation.id, project.id)
+
+    async def _additional_supervisor_context(
+        self, *, conversation_id: int, project_id: int, query: str
+    ) -> str:
+        rows = await self.conversations.search_messages(
+            query, conversation_id=conversation_id, limit=5
+        )
+        snippets: list[str] = []
+        for row in rows:
+            content = self.redactor.redact(str(row.get("content") or ""))[:1200]
+            if content:
+                snippets.append(f"[{row.get('role', 'unknown')}] {content}")
+        memory = await self.conversations.memory_context(
+            project_id=project_id, conversation_id=conversation_id, query=query
+        )
+        parts = []
+        if snippets:
+            parts.append("НАЙДЕННЫЕ ФРАГМЕНТЫ ИСТОРИИ:\n" + "\n".join(snippets))
+        if memory:
+            parts.append("РЕЛЕВАНТНАЯ ПАМЯТЬ:\n" + memory)
+        text = "\n\n".join(parts)[:8000]
+        return "\n\nДОПОЛНИТЕЛЬНЫЙ КОНТЕКСТ (запрошен supervisor):\n" + (
+            text or "(ничего не найдено)"
+        )
+
+    async def _execute_deterministic_decision(
+        self, decision: SupervisorDecision, chat_id: int
+    ) -> str:
+        if decision.operation == "status":
+            return await self.status_text(chat_id)
+        if decision.operation == "tasks":
+            return await self.tasks_text(chat_id)
+        if decision.operation == "usage":
+            return await self.usage_text(chat_id)
+        raise SupervisorError(f"unsupported deterministic operation: {decision.operation!r}")
 
     async def _chat(
         self,
@@ -745,6 +966,7 @@ class Orchestrator:
         title_hint: str,
         request_text: str = "",
         request_id: str | None = None,
+        spec: TaskSpec | None = None,
     ) -> TaskRecord | None:
         async with self._creation_lock:
             return await self._begin_task_locked(
@@ -754,6 +976,7 @@ class Orchestrator:
                 title_hint=title_hint,
                 request_text=request_text,
                 request_id=request_id,
+                spec=spec,
             )
 
     async def _begin_task_locked(
@@ -765,6 +988,7 @@ class Orchestrator:
         title_hint: str,
         request_text: str = "",
         request_id: str | None = None,
+        spec: TaskSpec | None = None,
     ) -> TaskRecord | None:
         active = await self.tasks.active(project.id)
         if active:
@@ -798,8 +1022,17 @@ class Orchestrator:
                 intent_source="telegram",
             )
             await self.tasks.add_event(task.id, "accepted", "Задача принята от владельца")
+        if spec is not None:
+            spec = spec.model_copy(
+                update={
+                    "request_revision": task.request_revision,
+                    "source_request": (request_text or task.source_request)[:8000],
+                }
+            )
+            await self.tasks.save_spec(task.id, spec)
+            task = await self.tasks.get(task.id)
         await self.progress.update(task.id, force=True, chat_id=chat_id)
-        self._spawn_job(task.id, plan_if_needed=True, manual_instruction=None)
+        self._spawn_job(task.id, plan_if_needed=spec is None, manual_instruction=None)
         return task
 
     def _spawn_job(
@@ -846,6 +1079,18 @@ class Orchestrator:
                     return
                 if plan_if_needed or not task.spec:
                     task = await self._plan_task(task, project)
+                    if task.status is not TaskStatus.QUEUED:
+                        return
+                else:
+                    if task.status is TaskStatus.CREATED:
+                        if not await self._try_transition(task.id, TaskStatus.PLANNING):
+                            return
+                        task = await self.tasks.get(task.id)
+                    task = await self._preflight_contract(task, project, task.spec)
+                    if task.status is TaskStatus.PLANNING:
+                        if not await self._try_transition(task.id, TaskStatus.QUEUED):
+                            return
+                        task = await self.tasks.get(task.id)
                     if task.status is not TaskStatus.QUEUED:
                         return
                 if task.status in {TaskStatus.CREATED, TaskStatus.PLANNING}:
@@ -1285,6 +1530,8 @@ class Orchestrator:
                     usage=result.usage,
                     task_id=task.id,
                     project_id=project.id,
+                    role="executor",
+                    orchestration_mode=self.settings.orchestration.mode,
                 )
             task = await self.tasks.update_fields(
                 task.id,
@@ -2349,6 +2596,9 @@ class Orchestrator:
                 usage=result.usage,
                 task_id=task.id,
                 project_id=project.id,
+                role="executor",
+                stage_id=stage.id,
+                orchestration_mode=self.settings.orchestration.mode,
             )
         await self.tasks.update_fields(task.id, session_id=result.session_id)
         if not result.completed:
@@ -4066,6 +4316,7 @@ class Orchestrator:
         prompt_version: str | None = None,
         routing_level: int | None = None,
         context_chars: int | None = None,
+        orchestration_mode: str | None = None,
     ) -> None:
         canonical = canonical_role(role or "planner")
         provider_name = getattr(usage, "provider_id", "") or "unknown"
@@ -4093,6 +4344,7 @@ class Orchestrator:
             account_scope_id=getattr(usage, "account_scope_id", "") or None,
             stage_id=getattr(usage, "stage_id", None),
             reasoning_profile=getattr(usage, "reasoning_profile", "") or None,
+            orchestration_mode=orchestration_mode or self.settings.orchestration.mode,
         )
 
     @staticmethod

@@ -29,6 +29,10 @@
     "common": {
       "file": "common.md",
       "description": "Общие обязательные правила"
+    },
+    "instructions": {
+      "file": "supervisor_instructions.md",
+      "description": "Global instruction-driven supervisor foundation"
     }
   }
 }

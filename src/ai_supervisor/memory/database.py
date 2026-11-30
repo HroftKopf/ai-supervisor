@@ -11,7 +11,7 @@ from typing import Any
 
 import aiosqlite
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 
 def iso_now() -> str:
@@ -587,6 +587,7 @@ class Database:
             },
             "usage_events": {
                 "raw_usage_json": "TEXT",
+                "orchestration_mode": "TEXT",
                 "request_id": "TEXT",
                 "logical_call_id": "TEXT",
                 "attempt_id": "TEXT",

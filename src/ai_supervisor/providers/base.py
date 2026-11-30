@@ -11,6 +11,7 @@ from ai_supervisor.models import TokenUsage
 
 
 class AgentRole(StrEnum):
+    SUPERVISOR = "supervisor"
     CHAT = "chat"
     CLASSIFIER = "classifier"
     PLANNER = "planner"

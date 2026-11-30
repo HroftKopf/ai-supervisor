@@ -60,6 +60,7 @@ prompt_cache = false
 # Every role can use a different provider: kimi | openai | openai_compatible.
 # No automatic fallback between paid APIs is performed.
 default_provider = "kimi"
+supervisor = "kimi"
 chat = "kimi"
 classifier = "kimi"
 planner = "kimi"
@@ -108,6 +109,11 @@ max_context_messages = 16
 max_context_chars = 24000
 summarize_after_messages = 40
 summary_max_chars = 6000
+
+[orchestration]
+# strategy-driven: classifier + planner (legacy, default)
+# instruction-driven: one supervisor decision for intent + approach/plan
+mode = "strategy-driven"
 
 [strategies]
 # Relevant strategy files are selected dynamically; whole library is never sent.

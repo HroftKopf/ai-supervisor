@@ -61,6 +61,7 @@ class UsageService:
         account_scope_id: str | None = None,
         stage_id: int | None = None,
         reasoning_profile: str | None = None,
+        orchestration_mode: str | None = None,
     ) -> None:
         if usage.requests == 0 and usage.total_tokens == 0:
             return
@@ -72,8 +73,8 @@ class UsageService:
                 duration_ms, error_category, cost, currency, prompt_version, role,
                 routing_level, context_chars, raw_usage_json, request_id,
                 logical_call_id, attempt_id, provider_id, account_scope_id,
-                stage_id, reasoning_profile, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                stage_id, reasoning_profile, orchestration_mode, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 task_id,
@@ -104,6 +105,7 @@ class UsageService:
                 account_scope_id,
                 stage_id,
                 reasoning_profile,
+                orchestration_mode,
                 iso_now(),
             ),
         )

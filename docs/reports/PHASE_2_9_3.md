@@ -28,7 +28,7 @@ Baseline: `a8fcb07`. No paid API calls, no production credentials used, no produ
   conversation/project IDs, source message ID, normalized redacted text, attachment refs,
   timestamp, mode, source revision and policy ID.
 - SQLite schema v8 adds `tasks.request_id`, `source_request`, `request_revision`,
-  `intent_source`; schema v12 adds durable request/dedup table, provider state generation and request revisions.
+  `intent_source`; schema v13 adds durable request/dedup table, provider state generation, request revisions and orchestration-mode usage observability.
 - New tasks store the original request at creation. Planner uses `task.source_request`; new
   conversation messages cannot replace it.
 - Legacy tasks default to `legacy-inferred` when no original request exists.
@@ -67,13 +67,13 @@ evidence is preserved and the task is blocked for an owner decision rather than 
 ### Schema
 
 SQLite schema v8 added request provenance and usage identity; schema v11 added durable requests
-and request revisions; schema v12 adds provider state generation and retired task-session history.
+and request revisions; schema v13 adds provider state generation and retired task-session history.
 Migration backup is
-`pre-migration-v12-*.db`; additive columns preserve existing data.
+`pre-migration-v13-*.db`; additive columns preserve existing data.
 
 ## Verification
 
-- **227 passed, 4 skipped**, synthetic credentials only.
+- **241 passed, 4 skipped**, synthetic credentials only.
 - Offline benchmark after the change (single samples, current host): memory search 0.88–1.04 ms,
   context build 0.43–0.54 ms, state transitions median 3.5–3.6 ms, 20 scheduler jobs 0.28–0.30 ms,
   recovery 0.53–0.57 ms, peak context 25,693 B. These are slower than the Phase 2.9 sample
@@ -86,7 +86,7 @@ Migration backup is
 
 ## Coverage
 
-Coverage is not at the Phase 2.9.3 target. The current measured result is approximately **69% statements / 52% branches (65% combined)**. Telegram handlers, WorkerManager edge branches,
+Coverage is not at the Phase 2.9.3 target. The current measured result is approximately **69% statements / 53% branches (65% combined)**. Telegram handlers, WorkerManager edge branches,
 sandbox mount failures and a full fault matrix remain uncovered. No exclusions were used to
 inflate the result.
 
@@ -105,6 +105,7 @@ inflate the result.
 | Evidence manifest | PARTIAL | `EvidenceManifest` + HEAD/dirty invalidation tests; untracked metadata fingerprint is stat-based |
 | Review checkpoint | PARTIAL | approved resume works; review is manifest-bound; non-approved checkpoint parity remains partial |
 | Acceptance gate | VERIFIED offline | short approval token; manifest/review/HEAD/branch/base/permission checks; immutable SHA merge |
+| Instruction-driven orchestration | IMPLEMENTED_NOT_VERIFIED | one decision call in experimental mode; offline benchmark only; default remains strategy-driven |
 | COMPOSITE publication safety | VERIFIED offline | validation-stage + manifest + branch/remote/SHA approval checks; remote recovery |
 | Budget Engine 2.0 | NOT_IMPLEMENTED | no reservation lifecycle/preflight |
 | Context Engine 2.0 | PARTIAL | relevance memory + fresh reviewer worktree; no fragment budgets |
@@ -133,6 +134,6 @@ inflate the result.
 
 ## Update / rollback
 
-Update normally; schema v12 is additive with backup. Rollback the commit; existing tasks retain
+Update normally; schema v13 is additive with backup. Rollback the commit; existing tasks retain
 request provenance columns and legacy tasks remain readable. Do not delete logs or backups without
 owner approval.

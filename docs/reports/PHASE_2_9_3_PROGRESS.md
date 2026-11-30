@@ -66,7 +66,7 @@ source id, transactional task/binding rollback, existing task discovery, classif
 lifecycle, cancellation, long-request rejection, redaction, immutable fields, owner authorization,
 v9→v10 migration preserving tasks/memory.
 
-Current full suite: **227 passed, 4 skipped**; coverage **69% statements / 52% branches**.
+Current full suite: **241 passed, 4 skipped**; coverage **69% statements / 53% branches**.
 
 ## Owner amendments / request revisions
 
@@ -141,6 +141,24 @@ validation/commit mutation, worktree mutation during reviewer call, stale review
 corrupt/missing manifest, short callback size, mock Telegram adapter, stale/reused/unauthorized
 tokens, COMPOSITE missing validation evidence, post-validation/post-approval SHA move, deterministic
 COMPOSITE workflow, already-pushed recovery, READ_MODIFY/COMPOSITE existing workflows.
+
+## Instruction-driven orchestration (C.4)
+
+- `[orchestration].mode` supports `strategy-driven` (default) and experimental
+  `instruction-driven`.
+- Instruction mode uses one validated `submit_decision` call for intent, delegation,
+  clarification, deterministic operations and TaskSpec; it does not run classifier+planner.
+- `SupervisorDecision` rejects invalid task/chat/clarification payloads; deterministic
+  operations are limited to `status`, `tasks`, `usage`; context requests are bounded to one.
+- The decision context uses project metadata/file names without a second full file snapshot;
+  executor/reviewer/acceptance security paths are unchanged.
+- `usage_events.orchestration_mode` (schema v13) records mode; worker usage now records
+  `executor` role and stage ID where applicable.
+- Existing explicit handlers remain LLM-free fast paths; legacy strategies and mode remain.
+- Versioned global instructions: `prompts/supervisor_instructions.md`; offline benchmark:
+  `benchmarks/instruction_driven_offline.py`.
+- Regression suite: **241 passed, 4 skipped**; instruction fixtures show 2→1 supervisor
+  requests for chat and 3→2 for task-shaped workflows (offline estimates, not live usage).
 
 ## Provider recovery test matrix
 
