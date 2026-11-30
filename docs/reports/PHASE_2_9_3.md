@@ -67,7 +67,8 @@ evidence is preserved and the task is blocked for an owner decision rather than 
 ### Schema
 
 SQLite schema v8 added request provenance and usage identity; schema v11 added durable requests
-and request revisions; schema v14 adds provider state generation and retired task-session history.
+and request revisions; schema v14 adds provider state generation, retired task-session history,
+orchestration-mode observability and normalized usage/cost fields.
 Migration backup is
 `pre-migration-v14-*.db`; additive columns preserve existing data.
 

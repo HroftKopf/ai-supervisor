@@ -152,12 +152,12 @@ COMPOSITE workflow, already-pushed recovery, READ_MODIFY/COMPOSITE existing work
   operations are limited to `status`, `tasks`, `usage`; context requests are bounded to one.
 - The decision context uses project metadata/file names without a second full file snapshot;
   executor/reviewer/acceptance security paths are unchanged.
-- `usage_events.orchestration_mode` (schema v13) records mode; worker usage now records
+- `usage_events.orchestration_mode` (schema v14) records mode; worker usage now records
   `executor` role and stage ID where applicable.
 - Existing explicit handlers remain LLM-free fast paths; legacy strategies and mode remain.
 - Versioned global instructions: `prompts/supervisor_instructions.md`; offline benchmark:
   `benchmarks/instruction_driven_offline.py`.
-- Regression suite: **248 passed, 4 skipped**; instruction fixtures show 2→1 supervisor
+- Regression suite: **250 passed, 4 skipped**; instruction fixtures show 2→1 supervisor
   requests for chat and 3→2 for task-shaped workflows (offline estimates, not live usage).
 
 ## Usage observability (C.1)
@@ -172,7 +172,7 @@ COMPOSITE workflow, already-pushed recovery, READ_MODIFY/COMPOSITE existing work
 - Worker usage records `executor`, stage ID where available and `usage_source='harness_events'`;
   unavailable Harness attempts are not fabricated.
 
-C.1 tests: `tests/test_usage_observability.py` (4 cases). Full suite **248 passed, 4 skipped**.
+C.1 tests: `tests/test_usage_observability.py` (4 cases). Full suite **250 passed, 4 skipped**.
 
 ## Context Engine (C.2)
 
@@ -188,7 +188,7 @@ C.1 tests: `tests/test_usage_observability.py` (4 cases). Full suite **248 passe
   invalidate the fingerprint.
 - No extra LLM call is used for context selection.
 
-C.2 tests: `tests/test_context_engine.py` (3 cases). Full suite **248 passed, 4 skipped**.
+C.2 tests: `tests/test_context_engine.py` (3 cases). Full suite **250 passed, 4 skipped**.
 
 ## Reviewer optimization (C.3)
 

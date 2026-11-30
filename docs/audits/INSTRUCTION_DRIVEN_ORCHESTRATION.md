@@ -123,7 +123,7 @@ orchestrator methods, not arbitrary model code.
 
 ## 6. Observability
 
-`usage_events.orchestration_mode` records the active mode (schema v13).
+`usage_events.orchestration_mode` records the active mode (schema v14).
 Supervisor decision calls use role `supervisor`; worker calls use role
 `executor`; Kimi analysis uses `analysis`; review uses `review`; planning/chat/
 classification/summarization retain their existing roles.
@@ -193,26 +193,33 @@ provider-reported usage.
 
 Representative output (characters and estimated tokens):
 
-| Scenario | Mode | Logical supervisor requests | Serialized chars | Est. tokens |
-|---|---|---:|---:|---:|
-| simple chat | strategy | 2 | 16 875 | 4 218 |
-| simple chat | instruction | 1 | 15 021 | 3 755 |
-| simple task | strategy | 3 | 50 056 | 12 514 |
-| simple task | instruction | 2 | 35 563 | 8 890 |
-| Niri publication | strategy | 3 | 50 056 | 12 514 |
-| Niri publication | instruction | 2 | 35 563 | 8 890 |
+| Scenario | A strategy baseline | B instruction C.4 | C instruction after C.1–C.3 |
+|---|---:|---:|---:|
+| simple chat requests | 2 | 1 | 1 |
+| simple chat serialized chars | 16 875 | 15 021 | 15 021 |
+| simple task requests | 3 | 2 | 2 |
+| simple task serialized chars | 50 056 | 35 563 | 29 039 |
+| Niri publication requests | 3 | 2 | 2 |
+| Niri publication serialized chars | 50 056 | 35 563 | 29 039 |
+| long-memory requests | 3 | 2 | 2 |
+| long-memory serialized chars | 150 056 | 39 563 | 33 039 |
+| large-diff requests | 3 | 2 | 2 |
+| large-diff serialized chars | 122 056 | 107 563 | 44 039 |
 
 Offline fixture deltas:
 
 - simple chat: 2 → 1 supervisor request (−50%);
 - task-shaped workflows: 3 → 2 supervisor requests (−33%);
-- task instruction fixture: ~29% fewer serialized characters;
-- simple chat instruction fixture: ~11% fewer serialized characters, even though
-  the single request is larger than either individual strategy-mode request.
+- task payload after C.1–C.3: ~42% fewer serialized characters than baseline;
+- long-memory payload: ~78% fewer serialized characters than baseline;
+- large-diff payload: ~64% fewer serialized characters than baseline;
+- the C.3 reviewer profile transmits no full project snapshot or successful command logs;
+  large/truncated mandatory evidence triggers owner escalation instead of approval.
 
 These are serialization estimates, not live token or quality measurements.
 The Niri publication stages remain deterministic/unchanged; only the
-classification/planning shape changes.
+classification/planning shape changes. C.1–C.3 values are modeled from the implemented
+compact reviewer/context profiles and are not measured provider tokens.
 
 ## 10. Limitations
 

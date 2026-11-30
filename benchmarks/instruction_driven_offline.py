@@ -87,24 +87,31 @@ def _measure(mode: str, scenario: str) -> Measurement:
         + 1_235
         + tool_decision
     )
-    instruction_review = strategy_review
-    # The task shape is: classifier + planner + review vs decision + review.
+    # C.3 compact reviewer: bounded diff, check summary, changed-file snippets,
+    # manifest/revision. Full stored evidence is not transmitted.
+    compact_review = reviewer + 9_000 + tool_review
+    if scenario == "large_diff":
+        strategy_review = (
+            reviewer + len(project_block) + len(project_context) + 80_000 + tool_review
+        )
+        compact_review = reviewer + 24_000 + tool_review
+    if scenario == "long_memory":
+        strategy_planner += 100_000  # representative uncapped memory pressure
+        instruction_decision += 4_000  # ContextEngine memory profile cap
     if scenario in {"simple_chat", "ambiguous"}:
-        if mode == "strategy-driven":
-            return Measurement(
-                scenario,
-                mode,
-                2,
-                strategy_classifier + strategy_chat,
-                (strategy_classifier + strategy_chat) // 4,
-                0,
-            )
-        return Measurement(scenario, mode, 1, instruction_decision, instruction_decision // 4, 0)
-    if scenario == "niri_publication":
-        # The deterministic stages themselves do not add supervisor calls; the
-        # Niri workflow is represented by the same decision + independent review.
-        pass
-    if mode == "strategy-driven":
+        if mode == "strategy-baseline":
+            total = strategy_classifier + strategy_chat
+        else:
+            total = instruction_decision
+        return Measurement(
+            scenario,
+            mode,
+            2 if mode == "strategy-baseline" else 1,
+            total,
+            total // 4,
+            0,
+        )
+    if mode == "strategy-baseline":
         total = strategy_classifier + strategy_planner + strategy_review
         return Measurement(
             scenario,
@@ -114,7 +121,8 @@ def _measure(mode: str, scenario: str) -> Measurement:
             total // 4,
             len(project_block) + len(history) + len(project_context),
         )
-    total = instruction_decision + instruction_review
+    review = strategy_review if mode == "instruction-c4" else compact_review
+    total = instruction_decision + review
     return Measurement(scenario, mode, 2, total, total // 4, 0)
 
 
@@ -131,11 +139,14 @@ def main() -> int:
         "niri_publication",
         "ambiguous",
         "failed_recovery",
+        "long_memory",
+        "large_diff",
     ]
     rows: list[Measurement] = []
     for scenario in scenarios:
-        rows.append(_measure("strategy-driven", scenario))
-        rows.append(_measure("instruction-driven", scenario))
+        rows.append(_measure("strategy-baseline", scenario))
+        rows.append(_measure("instruction-c4", scenario))
+        rows.append(_measure("instruction-c1-c3", scenario))
     if args.json:
         print(json.dumps([asdict(row) for row in rows], ensure_ascii=False, indent=2))
         return 0
